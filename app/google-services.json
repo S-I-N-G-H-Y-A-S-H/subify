@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "405722587997",
+    "project_id": "smart-subscription-track-191d5",
+    "storage_bucket": "smart-subscription-track-191d5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:405722587997:android:bdfbf964205b0b7f0c7eb4",
+        "android_client_info": {
+          "package_name": "com.capstone.smartsubscriptiontracker"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "405722587997-a7ho50q7smfu7fqnken9h3d9poedovoc.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.capstone.smartsubscriptiontracker",
+            "certificate_hash": "32729dc41dae192ea57341c88e2c0d72f70a588f"
+          }
+        },
+        {
+          "client_id": "405722587997-rccdcsnl23gdi6bfj4cgt6c25tivanco.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDVRxQgTLrWstjwkdPUzRpsOhGO8OCkHDY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "405722587997-rccdcsnl23gdi6bfj4cgt6c25tivanco.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
