@@ -155,4 +155,75 @@ object AppIcons {
             close()
         }
     }
+
+    val Sun: ImageVector by lazy {
+        outlineIcon("Sun") {
+            moveTo(16f, 12f)
+            arcTo(4f, 4f, 0f, true, true, 8f, 12f)
+            arcTo(4f, 4f, 0f, true, true, 16f, 12f)
+            close()
+            moveTo(12f, 2.5f); lineTo(12f, 5f)
+            moveTo(12f, 19f); lineTo(12f, 21.5f)
+            moveTo(2.5f, 12f); lineTo(5f, 12f)
+            moveTo(19f, 12f); lineTo(21.5f, 12f)
+            moveTo(5.3f, 5.3f); lineTo(7.1f, 7.1f)
+            moveTo(16.9f, 16.9f); lineTo(18.7f, 18.7f)
+            moveTo(5.3f, 18.7f); lineTo(7.1f, 16.9f)
+            moveTo(16.9f, 7.1f); lineTo(18.7f, 5.3f)
+        }
+    }
+
+    val Moon: ImageVector by lazy {
+        outlineIcon("Moon") {
+            moveTo(20f, 14.2f)
+            arcTo(8.5f, 8.5f, 0f, true, true, 9.8f, 4f)
+            arcTo(7.5f, 7.5f, 0f, false, false, 20f, 14.2f)
+            close()
+        }
+    }
+
+    val Bell: ImageVector by lazy {
+        outlineIcon("Bell") {
+            moveTo(6f, 17f); lineTo(6f, 11f)
+            arcTo(6f, 6f, 0f, false, true, 18f, 11f)
+            lineTo(18f, 17f); lineTo(19.5f, 18.5f); lineTo(4.5f, 18.5f); close()
+            moveTo(10f, 21f)
+            arcTo(2f, 2f, 0f, false, false, 14f, 21f)
+        }
+    }
+
+    val Download: ImageVector by lazy {
+        outlineIcon("Download") {
+            moveTo(12f, 4f); lineTo(12f, 15f)
+            moveTo(7.5f, 10.5f); lineTo(12f, 15f); lineTo(16.5f, 10.5f)
+            moveTo(5f, 19.5f); lineTo(19f, 19.5f)
+        }
+    }
+
+    val Document: ImageVector by lazy {
+        outlineIcon("Document") {
+            moveTo(7f, 3.5f); lineTo(14f, 3.5f); lineTo(18.5f, 8f)
+            lineTo(18.5f, 20.5f); lineTo(7f, 20.5f); close()
+            moveTo(14f, 3.5f); lineTo(14f, 8f); lineTo(18.5f, 8f)
+            moveTo(9.5f, 12.5f); lineTo(16f, 12.5f)
+            moveTo(9.5f, 16f); lineTo(16f, 16f)
+        }
+    }
+
+    val Info: ImageVector by lazy {
+        outlineIcon("Info") {
+            moveTo(21f, 12f)
+            arcTo(9f, 9f, 0f, true, true, 3f, 12f)
+            arcTo(9f, 9f, 0f, true, true, 21f, 12f)
+            close()
+            moveTo(12f, 11f); lineTo(12f, 16.5f)
+            moveTo(12f, 7.8f); lineTo(12f, 7.9f)
+        }
+    }
+
+    val Chevron: ImageVector by lazy {
+        outlineIcon("Chevron") {
+            moveTo(9.5f, 6f); lineTo(15.5f, 12f); lineTo(9.5f, 18f)
+        }
+    }
 }

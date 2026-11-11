@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 
 class SubscriptionRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
@@ -54,6 +55,13 @@ class SubscriptionRepository(
         ids.forEach { batch.delete(col.document(it)) }
         return batch.commit()
     }
+
+    // One-time read of every subscription (used for the data export).
+    suspend fun fetchAllOnce(): List<Subscription> =
+        collection().get().await().documents.mapNotNull { d ->
+            d.toObject(Subscription::class.java)?.copy(id = d.id)
+        }
+
 
     fun setStatus(id: String, status: SubscriptionStatus): Task<Void> =
         collection().document(id).update(
@@ -111,4 +119,23 @@ class UserRepository(
     // Pass null to remove the photo.
     fun setPhoto(uid: String, photoData: String?): Task<Void> =
         doc(uid).set(mapOf("photoData" to photoData), SetOptions.merge())
+
+    suspend fun fetchProfile(uid: String): UserProfile? =
+        doc(uid).get().await().toObject(UserProfile::class.java)
+
+    fun setRemindersEnabled(uid: String, enabled: Boolean): Task<Void> =
+        doc(uid).set(mapOf("remindersEnabled" to enabled), SetOptions.merge())
+
+    // Deletes every subscription and the profile document. Needs a connection:
+    // it reads from the server first so nothing is half-deleted while offline.
+    suspend fun deleteAccountData(uid: String) {
+        val subs = doc(uid).collection("subscriptions")
+        val snapshot = subs.get(Source.SERVER).await()
+        snapshot.documents.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
+        doc(uid).delete().await()
+    }
 }

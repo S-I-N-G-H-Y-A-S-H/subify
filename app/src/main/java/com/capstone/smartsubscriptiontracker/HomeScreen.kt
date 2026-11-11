@@ -98,7 +98,7 @@ private const val DEBUG_ADD_SAMPLE = true
 private enum class HomeTab { HOME, ANALYTICS }
 
 @Composable
-fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onSignOut: () -> Unit) {
+fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -162,11 +162,7 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onSignOut: () -> U
                 total = shown.size,
                 onAvatarClick = onOpenProfile,
                 onEditProfile = onOpenProfile,
-                onSettings = { comingSoon(context) },
-                onSignOut = {
-                    scope.launch { drawerState.close() }
-                    onSignOut()
-                }
+                onSettings = onOpenSettings
             )
         }
     ) {
@@ -479,8 +475,7 @@ private fun HomeDrawer(
     total: Int,
     onAvatarClick: () -> Unit,
     onEditProfile: () -> Unit,
-    onSettings: () -> Unit,
-    onSignOut: () -> Unit
+    onSettings: () -> Unit
 ) {
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.background,
@@ -535,12 +530,6 @@ private fun HomeDrawer(
         Spacer(Modifier.height(8.dp))
         DrawerRow(AppIcons.Edit, "Edit profile", onEditProfile)
         DrawerRow(AppIcons.Settings, "Settings", onSettings)
-        HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-        )
-        // Temporary: moves into Settings once that screen exists.
-        DrawerRow(AppIcons.SignOut, "Sign out", onSignOut)
     }
 }
 

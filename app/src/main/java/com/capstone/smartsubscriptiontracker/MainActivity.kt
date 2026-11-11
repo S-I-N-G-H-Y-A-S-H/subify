@@ -4,26 +4,19 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -36,19 +29,27 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
-import androidx.compose.runtime.saveable.rememberSaveable
+
+private enum class Screen { HOME, PROFILE, SETTINGS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            SmartSubscriptionTrackerTheme {
+            var darkTheme by remember { mutableStateOf(ThemePrefs.isDark(this@MainActivity)) }
+            SmartSubscriptionTrackerTheme(darkTheme = darkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppRoot()
+                    AppRoot(
+                        darkTheme = darkTheme,
+                        onDarkThemeChange = { dark ->
+                            darkTheme = dark
+                            ThemePrefs.setDark(this@MainActivity, dark)
+                        }
+                    )
                 }
             }
         }
@@ -56,14 +57,14 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppRoot() {
+fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val auth = remember { FirebaseAuth.getInstance() }
     var user by remember { mutableStateOf(auth.currentUser) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var showProfile by rememberSaveable { mutableStateOf(false) }
+    var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     val webClientId = stringResource(R.string.default_web_client_id)
 
     val currentUser = user
@@ -106,20 +107,33 @@ fun AppRoot() {
             }
         )
     } else {
-        if (showProfile) {
-            ProfileScreen(user = currentUser, onBack = { showProfile = false })
-        } else {
-            HomeScreen(
+        when (screen) {
+            Screen.HOME -> HomeScreen(
                 user = currentUser,
-                onOpenProfile = { showProfile = true },
-                onSignOut = {
+                onOpenProfile = { screen = Screen.PROFILE },
+                onOpenSettings = { screen = Screen.SETTINGS }
+            )
+            Screen.PROFILE -> ProfileScreen(
+                user = currentUser,
+                onBack = { screen = Screen.HOME }
+            )
+            Screen.SETTINGS -> SettingsScreen(
+                user = currentUser,
+                darkTheme = darkTheme,
+                onDarkThemeChange = onDarkThemeChange,
+                onBack = { screen = Screen.HOME },
+                onLogOut = {
                     scope.launch {
                         auth.signOut()
                         CredentialManager.create(context)
                             .clearCredentialState(ClearCredentialStateRequest())
-                        showProfile = false
+                        screen = Screen.HOME
                         user = null
                     }
+                },
+                onAccountDeleted = {
+                    screen = Screen.HOME
+                    user = null
                 }
             )
         }
