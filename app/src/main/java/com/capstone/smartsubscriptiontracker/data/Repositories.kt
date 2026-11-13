@@ -94,10 +94,14 @@ class UserRepository(
         }
     }
 
+    // status: "completed" (picked interests) or "skipped". Uses merge so it also
+    // works if the profile document is not there yet.
     fun saveInterests(uid: String, interests: List<String>, status: String): Task<Void> =
-        doc(uid).update(
-            mapOf("interests" to interests, "interestPromptStatus" to status)
+        doc(uid).set(
+            mapOf("interests" to interests, "interestPromptStatus" to status),
+            SetOptions.merge()
         )
+
     // Live copy of the user's profile document (null if it doesn't exist yet).
     fun observeProfile(uid: String): Flow<UserProfile?> = callbackFlow {
         val registration = doc(uid).addSnapshotListener { snap, error ->

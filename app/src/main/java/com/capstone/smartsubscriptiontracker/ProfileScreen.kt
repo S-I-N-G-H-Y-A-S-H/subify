@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.capstone.smartsubscriptiontracker.data.CatalogueRepository
 import com.capstone.smartsubscriptiontracker.data.UserProfile
 import com.capstone.smartsubscriptiontracker.data.UserRepository
 import com.google.firebase.auth.FirebaseUser
@@ -91,6 +92,16 @@ fun ProfileScreen(user: FirebaseUser, onBack: () -> Unit) {
         ?.atZone(ZoneId.systemDefault())?.toLocalDate()
 
     var editing by remember { mutableStateOf<ProfileField?>(null) }
+    var showInterests by remember { mutableStateOf(false) }
+
+    val categories = remember { CatalogueRepository.get(context).categories }
+    val interestNames = profile?.interests.orEmpty()
+        .mapNotNull { id -> categories.firstOrNull { it.id == id }?.name }
+    val interestSummary = when {
+        interestNames.isEmpty() -> ""
+        interestNames.size <= 2 -> interestNames.joinToString(", ")
+        else -> interestNames.take(2).joinToString(", ") + " +${interestNames.size - 2}"
+    }
     var photoBusy by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -212,6 +223,27 @@ fun ProfileScreen(user: FirebaseUser, onBack: () -> Unit) {
                 }
             }
 
+            Spacer(Modifier.height(20.dp))
+            Text(
+                text = "Preferences",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                    .clip(shape)
+            ) {
+                InfoRow(
+                    label = "Interests",
+                    value = interestSummary,
+                    placeholder = "Choose what you're into",
+                    onEdit = { showInterests = true }
+                )
+            }
+
             Spacer(Modifier.height(16.dp))
             Text(
                 text = "Your email comes from your Google account. Your details are private and only you can see them.",
@@ -222,6 +254,21 @@ fun ProfileScreen(user: FirebaseUser, onBack: () -> Unit) {
             )
             Spacer(Modifier.height(32.dp))
         }
+    }
+
+    if (showInterests) {
+        InterestsSheet(
+            categories = categories,
+            initial = profile?.interests.orEmpty(),
+            allowSkip = false,
+            onConfirm = { picked ->
+                repo.saveInterests(user.uid, picked, "completed")
+                    .addOnFailureListener { toast(context, "Couldn't save your interests") }
+                showInterests = false
+            },
+            onSkip = { showInterests = false },
+            onDismiss = { showInterests = false }
+        )
     }
 
     editing?.let { field ->

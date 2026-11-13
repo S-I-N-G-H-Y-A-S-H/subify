@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.capstone.smartsubscriptiontracker.data.BillingCycle
+import com.capstone.smartsubscriptiontracker.data.CatalogueRepository
 import com.capstone.smartsubscriptiontracker.data.IntervalUnit
 import com.capstone.smartsubscriptiontracker.data.Subscription
 import com.capstone.smartsubscriptiontracker.data.SubscriptionRepository
@@ -110,6 +111,7 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
     var editing by remember { mutableStateOf<Subscription?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showInterests by remember { mutableStateOf(false) }
 
     // Creates the user's profile document the first time they sign in.
     LaunchedEffect(user.uid) {
@@ -201,7 +203,13 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                         tab = HomeTab.ANALYTICS
                     },
                     onAdd = {
-                        if (DEBUG_ADD_SAMPLE) {
+                        val p = profile
+                        val needsInterests = p != null &&
+                                p.interestPromptStatus != "completed" &&
+                                p.interestPromptStatus != "skipped"
+                        if (needsInterests) {
+                            showInterests = true
+                        } else if (DEBUG_ADD_SAMPLE) {
                             repo.save(sampleSubscription(subs.orEmpty().size))
                                 .addOnFailureListener { toast(context, "Could not save") }
                         } else {
@@ -273,6 +281,27 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                 ) { Text("Cancel") }
             }
+        )
+    }
+
+    // First-time interests prompt (shown on the first tap of +)
+    if (showInterests) {
+        val categories = remember { CatalogueRepository.get(context).categories }
+        InterestsSheet(
+            categories = categories,
+            initial = profile?.interests.orEmpty(),
+            allowSkip = true,
+            onConfirm = { picked ->
+                UserRepository().saveInterests(user.uid, picked, "completed")
+                    .addOnFailureListener { toast(context, "Could not save your interests") }
+                showInterests = false
+            },
+            onSkip = {
+                UserRepository().saveInterests(user.uid, emptyList(), "skipped")
+                    .addOnFailureListener { toast(context, "Could not save your choice") }
+                showInterests = false
+            },
+            onDismiss = { showInterests = false }
         )
     }
 
