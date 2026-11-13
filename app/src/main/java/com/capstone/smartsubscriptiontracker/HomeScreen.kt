@@ -89,12 +89,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import java.util.Date
 import java.util.Locale
-
-// TEMPORARY: while true, the + button saves a sample subscription so you can
-// see the list working. Set to false to make + a plain placeholder.
-private const val DEBUG_ADD_SAMPLE = true
 
 private enum class HomeTab { HOME, ANALYTICS }
 
@@ -112,6 +107,7 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
     var editing by remember { mutableStateOf<Subscription?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showInterests by remember { mutableStateOf(false) }
+    var showAdd by remember { mutableStateOf(false) }
 
     // Creates the user's profile document the first time they sign in.
     LaunchedEffect(user.uid) {
@@ -207,14 +203,7 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                         val needsInterests = p != null &&
                                 p.interestPromptStatus != "completed" &&
                                 p.interestPromptStatus != "skipped"
-                        if (needsInterests) {
-                            showInterests = true
-                        } else if (DEBUG_ADD_SAMPLE) {
-                            repo.save(sampleSubscription(subs.orEmpty().size))
-                                .addOnFailureListener { toast(context, "Could not save") }
-                        } else {
-                            toast(context, "Add subscription is coming next")
-                        }
+                        if (needsInterests) showInterests = true else showAdd = true
                     }
                 )
             }
@@ -295,13 +284,28 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                 UserRepository().saveInterests(user.uid, picked, "completed")
                     .addOnFailureListener { toast(context, "Could not save your interests") }
                 showInterests = false
+                showAdd = true
             },
             onSkip = {
                 UserRepository().saveInterests(user.uid, emptyList(), "skipped")
                     .addOnFailureListener { toast(context, "Could not save your choice") }
                 showInterests = false
+                showAdd = true
             },
             onDismiss = { showInterests = false }
+        )
+    }
+
+    // Add sheet (catalogue list, then the details form)
+    if (showAdd) {
+        AddSubscriptionSheet(
+            interests = profile?.interests.orEmpty(),
+            onDismiss = { showAdd = false },
+            onSave = { newSub ->
+                repo.save(newSub).addOnFailureListener { toast(context, "Could not save") }
+                toast(context, "${newSub.serviceName} added")
+                showAdd = false
+            }
         )
     }
 
@@ -771,30 +775,21 @@ private fun SubscriptionCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .background(
-                    if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.primaryContainer,
-                    RoundedCornerShape(14.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            if (selected) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
                     AppIcons.Check, "Selected",
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(26.dp)
                 )
-            } else {
-                Text(
-                    text = sub.serviceName.take(1).uppercase(),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
             }
+        } else {
+            ServiceLogo(serviceId = sub.serviceId.orEmpty(), name = sub.serviceName, size = 46.dp)
         }
         Column(Modifier.weight(1f)) {
             Text(
@@ -930,42 +925,4 @@ private fun formatPrice(s: Subscription): String {
         maximumFractionDigits = 2
     }
     return symbol + format.format(s.price)
-}
-
-/* ------------------- Temporary sample data (demo) ------------------- */
-
-private data class Sample(
-    val service: String,
-    val category: String,
-    val price: Double,
-    val currency: String,
-    val cycle: BillingCycle,
-    val daysToRenewal: Long,
-    val interval: Int? = null,
-    val unit: IntervalUnit? = null
-)
-
-private val SAMPLES = listOf(
-    Sample("Netflix", "Entertainment", 649.0, "INR", BillingCycle.MONTHLY, 5),
-    Sample("Spotify", "Music", 119.0, "INR", BillingCycle.MONTHLY, 12),
-    Sample("YouTube Premium", "Entertainment", 189.0, "INR", BillingCycle.MONTHLY, 1),
-    Sample("ChatGPT", "Productivity", 20.0, "USD", BillingCycle.MONTHLY, 20),
-    Sample("Notion", "Productivity", 96.0, "USD", BillingCycle.YEARLY, 140),
-    Sample("Amazon Prime", "Entertainment", 1499.0, "INR", BillingCycle.YEARLY, 200),
-    Sample("Gym", "Health", 3000.0, "INR", BillingCycle.CUSTOM, 45, 6, IntervalUnit.MONTH)
-)
-
-private fun sampleSubscription(index: Int): Subscription {
-    val s = SAMPLES[index % SAMPLES.size]
-    return Subscription(
-        serviceName = s.service,
-        category = s.category,
-        price = s.price,
-        currency = s.currency,
-        billingCycle = s.cycle,
-        customInterval = s.interval,
-        customUnit = s.unit,
-        startDate = Timestamp.now(),
-        nextRenewalDate = Timestamp(Date(System.currentTimeMillis() + s.daysToRenewal * 86_400_000L))
-    )
 }
