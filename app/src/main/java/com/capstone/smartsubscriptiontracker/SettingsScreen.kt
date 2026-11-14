@@ -163,12 +163,17 @@ fun SettingsScreen(
                     subtitle = "Get notified before a subscription renews",
                     role = Role.Switch,
                     onClick = {
+                        ReminderScheduler.setEnabled(context, !remindersOn)
                         userRepo.setRemindersEnabled(user.uid, !remindersOn)
                             .addOnFailureListener { toast(context, "Couldn't save that setting") }
                     }
                 ) {
                     Switch(checked = remindersOn, onCheckedChange = null)
                 }
+            }
+            if (remindersOn) {
+                Spacer(Modifier.height(12.dp))
+                ReminderOptionsCard(enabled = true)
             }
 
             SectionHeader("Account")
@@ -278,6 +283,7 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         showLogOut = false
+                        ReminderScheduler.cancelAll(context)
                         onLogOut()
                     },
                     colors = dialogTextButtonColors()
@@ -319,6 +325,7 @@ fun SettingsScreen(
                                 // 2. Delete the data, then the sign-in account itself.
                                 userRepo.deleteAccountData(user.uid)
                                 user.delete().await()
+                                ReminderScheduler.cancelAll(context)
                                 CredentialManager.create(context)
                                     .clearCredentialState(ClearCredentialStateRequest())
                                 onAccountDeleted()
@@ -521,4 +528,4 @@ private fun ThemeTile(
             color = MaterialTheme.colorScheme.onSurface
         )
     }
-}
+}   

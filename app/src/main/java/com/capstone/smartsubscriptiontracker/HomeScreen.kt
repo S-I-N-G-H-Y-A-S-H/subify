@@ -1,8 +1,11 @@
 package com.capstone.smartsubscriptiontracker
 
+import android.Manifest
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -130,6 +133,22 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
         ?: user.displayName ?: user.email ?: "Subify user"
     val photoData = profile?.photoData
 
+    // Keep the phone's reminder schedule in step with the subscriptions and the Settings switch.
+    val remindersOn = profile?.remindersEnabled
+    LaunchedEffect(subs, remindersOn) {
+        val list = subs ?: return@LaunchedEffect
+        val on = remindersOn ?: return@LaunchedEffect
+        val items = list.filter { !it.hidden && it.status == SubscriptionStatus.ACTIVE }.map { it.toCostItem() }
+        ReminderScheduler.sync(context, items, ReminderPrefs.load(context).copy(enabled = on))
+    }
+    // Android 13+ asks the user before notifications can appear.
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(remindersOn) {
+        if (remindersOn == true && !ReminderNotifier.canNotify(context)) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     // What the list currently shows.
     val q = query.trim()
     val shown = subs.orEmpty().filter { !it.hidden }
@@ -149,6 +168,7 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
     val allSelected = matches.isNotEmpty() && selected.size == matches.size
 
     BackHandler(enabled = selectionMode) { selectedIds = emptySet() }
+    BackHandler(enabled = !selectionMode && tab == HomeTab.ANALYTICS) { tab = HomeTab.HOME }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -227,11 +247,7 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                             selectedIds = selected + id
                         }
                     )
-                    HomeTab.ANALYTICS -> EmptyState(
-                        icon = AppIcons.Analytics,
-                        title = "Analytics",
-                        message = "Your spending charts and totals will show up here soon."
-                    )
+                    HomeTab.ANALYTICS -> AnalyticsScreen(subs = subs)
                 }
             }
         }

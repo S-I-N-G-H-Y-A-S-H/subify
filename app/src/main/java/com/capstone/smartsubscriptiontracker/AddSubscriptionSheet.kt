@@ -52,7 +52,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,11 +93,13 @@ private val logoCache = LruCache<String, ImageBitmap>(80)
 @Composable
 fun ServiceLogo(serviceId: String, name: String, size: Dp = 44.dp) {
     val context = LocalContext.current
-    val bitmap by produceState<ImageBitmap?>(logoCache.get(serviceId), serviceId) {
-        if (serviceId.isEmpty()) {
-            value = null
-        } else if (value == null) {
-            value = withContext(Dispatchers.IO) {
+    // The state is keyed by serviceId, so a reused row never keeps another service's logo.
+    var bitmap by remember(serviceId) {
+        mutableStateOf<ImageBitmap?>(if (serviceId.isEmpty()) null else logoCache.get(serviceId))
+    }
+    LaunchedEffect(serviceId) {
+        if (serviceId.isNotEmpty() && bitmap == null) {
+            bitmap = withContext(Dispatchers.IO) {
                 try {
                     context.assets.open("logos/$serviceId.png").use {
                         BitmapFactory.decodeStream(it)?.asImageBitmap()
