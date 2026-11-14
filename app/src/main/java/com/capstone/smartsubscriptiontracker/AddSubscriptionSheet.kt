@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.capstone.smartsubscriptiontracker.data.BillingCycle
+import com.capstone.smartsubscriptiontracker.data.Catalogue
 import com.capstone.smartsubscriptiontracker.data.CatalogueRepository
 import com.capstone.smartsubscriptiontracker.data.CatalogueService
 import com.capstone.smartsubscriptiontracker.data.IntervalUnit
@@ -82,6 +84,12 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Date
+
+/**
+ * Subscriptions added in bulk start without a price. They stay "incomplete" (yellow card
+ * on Home) until the user fills in the price and billing period.
+ */
+val Subscription.needsDetails: Boolean get() = price <= 0.0
 
 /* ------------------------------ Logo tile ------------------------------ */
 
@@ -153,13 +161,15 @@ fun ServiceLogo(serviceId: String, name: String, size: Dp = 44.dp) {
 fun AddSubscriptionSheet(
     interests: List<String>,
     onDismiss: () -> Unit,
-    onSave: (Subscription) -> Unit
+    onSave: (Subscription) -> Unit,
+    onSaveMany: (List<Subscription>) -> Unit
 ) {
     val context = LocalContext.current
     val catalogue = remember { CatalogueRepository.get(context) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
 
     var query by remember { mutableStateOf("") }
+    var selectedIds by remember { mutableStateOf(listOf<String>()) }
     var picked by remember { mutableStateOf<CatalogueService?>(null) }
 
     BackHandler(enabled = picked != null) { picked = null }
@@ -173,11 +183,23 @@ fun AddSubscriptionSheet(
                 query = query,
                 onQueryChange = { query = it },
                 interests = interests,
-                onPick = { picked = it },
+                selectedIds = selectedIds,
+                onToggle = { id ->
+                    selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+                },
                 onManual = { typed ->
                     picked = CatalogueService(
                         id = "", name = typed, category = "", domain = "", description = ""
                     )
+                },
+                onConfirm = {
+                    val chosen = selectedIds.mapNotNull { id -> catalogue.services.firstOrNull { it.id == id } }
+                    when {
+                        // One service: fill in its details right now.
+                        chosen.size == 1 -> picked = chosen.first()
+                        // Several: add them all, details are filled in later from Home.
+                        chosen.size > 1 -> onSaveMany(chosen.map { placeholderFor(it, catalogue) })
+                    }
                 }
             )
         } else {
@@ -193,13 +215,27 @@ fun AddSubscriptionSheet(
     }
 }
 
+/** A subscription with no price yet. */
+private fun placeholderFor(s: CatalogueService, catalogue: Catalogue): Subscription = Subscription(
+    serviceId = s.id,
+    serviceName = s.name,
+    category = catalogue.categoryName(s.category),
+    price = 0.0,
+    currency = "INR",
+    billingCycle = BillingCycle.MONTHLY,
+    startDate = Timestamp.now(),
+    nextRenewalDate = Timestamp.now()
+)
+
 @Composable
 private fun ServiceList(
     query: String,
     onQueryChange: (String) -> Unit,
     interests: List<String>,
-    onPick: (CatalogueService) -> Unit,
-    onManual: (String) -> Unit
+    selectedIds: List<String>,
+    onToggle: (String) -> Unit,
+    onManual: (String) -> Unit,
+    onConfirm: () -> Unit
 ) {
     val context = LocalContext.current
     val catalogue = remember { CatalogueRepository.get(context) }
@@ -219,7 +255,13 @@ private fun ServiceList(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
-        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "Tap services to select them. Pick one to add its details now, or several to add them together.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+        )
+        Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = query,
             onValueChange = { onQueryChange(it.take(60)) },
@@ -245,33 +287,65 @@ private fun ServiceList(
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 20.dp, end = 20.dp, bottom = 24.dp
+                start = 14.dp, end = 14.dp, bottom = 16.dp
             )
         ) {
             if (recommended.isNotEmpty()) {
                 item(key = "h-rec") { ListHeader("Recommended for you") }
-                items(recommended, key = { "r-" + it.id }) { s -> ServiceRow(s) { onPick(s) } }
+                items(recommended, key = { "r-" + it.id }) { s ->
+                    ServiceRow(s, selected = s.id in selectedIds) { onToggle(s.id) }
+                }
                 item(key = "h-all") { ListHeader("All services") }
             } else if (q.isEmpty()) {
                 item(key = "h-all") { ListHeader("All services") }
             }
-            items(rest, key = { "a-" + it.id }) { s -> ServiceRow(s) { onPick(s) } }
+            items(rest, key = { "a-" + it.id }) { s ->
+                ServiceRow(s, selected = s.id in selectedIds) { onToggle(s.id) }
+            }
 
             if (q.isNotEmpty() && rest.isEmpty()) {
                 item(key = "none") {
                     Text(
-                        text = "No service matches “$q”.",
+                        text = "No service matches \u201C$q\u201D.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 16.dp)
+                        modifier = Modifier.padding(vertical = 16.dp, horizontal = 6.dp)
                     )
                 }
             }
             item(key = "manual") {
                 ManualRow(
-                    label = if (q.isEmpty()) "Can't find it? Add manually" else "Add “$q” manually",
+                    label = if (q.isEmpty()) "Can't find it? Add manually" else "Add \u201C$q\u201D manually",
                     onClick = { onManual(q) }
                 )
+            }
+        }
+
+        if (selectedIds.isNotEmpty()) {
+            val n = selectedIds.size
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .navigationBarsPadding()
+            ) {
+                Text(
+                    text = if (n == 1) "Next, you'll enter its price and billing period."
+                    else "You'll add the price and billing period for each one from the Home screen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = onConfirm,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) {
+                    Text(
+                        if (n == 1) "Continue" else "Add $n subscriptions",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }
@@ -288,13 +362,20 @@ private fun ListHeader(text: String) {
 }
 
 @Composable
-private fun ServiceRow(service: CatalogueService, onClick: () -> Unit) {
+private fun ServiceRow(service: CatalogueService, selected: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClickLabel = "Add ${service.name}", role = Role.Button) { onClick() }
-            .padding(vertical = 8.dp),
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                else Color.Transparent
+            )
+            .clickable(
+                onClickLabel = (if (selected) "Deselect " else "Select ") + service.name,
+                role = Role.Checkbox
+            ) { onClick() }
+            .padding(vertical = 8.dp, horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -315,7 +396,26 @@ private fun ServiceRow(service: CatalogueService, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
         }
-        PlusBadge()
+        SelectBadge(selected)
+    }
+}
+
+/** A plus in an outlined circle, which turns into a filled circle with a tick when selected. */
+@Composable
+private fun SelectBadge(selected: Boolean) {
+    val primary = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .background(if (selected) primary else Color.Transparent, CircleShape)
+            .border(2.dp, primary, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            if (selected) AppIcons.Check else AppIcons.Add, null,
+            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
@@ -400,7 +500,9 @@ private fun DetailsForm(
     service: CatalogueService,
     categoryLabel: String,
     onBack: () -> Unit,
-    onSave: (Subscription) -> Unit
+    onSave: (Subscription) -> Unit,
+    existing: Subscription? = null,
+    saveLabel: String = "Add subscription"
 ) {
     val isManual = service.id.isEmpty()
     var name by remember { mutableStateOf(service.name) }
@@ -445,7 +547,7 @@ private fun DetailsForm(
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(
-                    text = if (isManual) "New subscription" else service.name,
+                    text = if (isManual && existing == null) "New subscription" else service.name,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -571,7 +673,7 @@ private fun DetailsForm(
         Spacer(Modifier.height(24.dp))
         Button(
             onClick = {
-                onSave(
+                val built =
                     Subscription(
                         serviceId = service.id,
                         serviceName = name.trim(),
@@ -586,13 +688,21 @@ private fun DetailsForm(
                             Date.from(renewal.atStartOfDay(ZoneId.systemDefault()).toInstant())
                         )
                     )
+                // Filling in an existing subscription keeps its id, status and hidden flag.
+                onSave(
+                    existing?.let {
+                        built.copy(
+                            id = it.id, createdAt = it.createdAt, status = it.status,
+                            hidden = it.hidden, startDate = it.startDate
+                        )
+                    } ?: built
                 )
             },
             enabled = valid,
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(),
             modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text("Add subscription", fontWeight = FontWeight.SemiBold) }
+        ) { Text(saveLabel, fontWeight = FontWeight.SemiBold) }
     }
 
     if (showDate) {
@@ -623,5 +733,29 @@ private fun DetailsForm(
                 ) { Text("Cancel") }
             }
         ) { DatePicker(state = state) }
+    }
+}
+
+/** Opens the details form for a subscription that was added without a price. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FillDetailsSheet(
+    sub: Subscription,
+    onDismiss: () -> Unit,
+    onSave: (Subscription) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        DetailsForm(
+            service = CatalogueService(
+                id = sub.serviceId.orEmpty(), name = sub.serviceName,
+                category = "", domain = "", description = ""
+            ),
+            categoryLabel = sub.category.orEmpty().ifBlank { "Other" },
+            onBack = onDismiss,
+            onSave = onSave,
+            existing = sub,
+            saveLabel = "Save details"
+        )
     }
 }

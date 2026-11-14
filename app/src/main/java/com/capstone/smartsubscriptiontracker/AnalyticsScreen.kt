@@ -89,9 +89,10 @@ fun AnalyticsScreen(subs: List<Subscription>?) {
 
     // Only active, visible subscriptions count. Hidden or inactive ones are left out.
     val live = remember(subs) {
-        subs.filter { !it.hidden && it.status == SubscriptionStatus.ACTIVE }
+        subs.filter { !it.hidden && it.status == SubscriptionStatus.ACTIVE && !it.needsDetails }
     }
     val inactiveCount = subs.count { !it.hidden && it.status == SubscriptionStatus.INACTIVE }
+    val pendingCount = subs.count { !it.hidden && it.needsDetails }
 
     val currencies = live.map { it.currency }.distinct().sortedBy { if (it == "INR") 0 else 1 }
     val currency = currencyPref.takeIf { it in currencies } ?: currencies.firstOrNull() ?: "INR"
@@ -135,7 +136,7 @@ fun AnalyticsScreen(subs: List<Subscription>?) {
         Spacer(Modifier.height(14.dp))
 
         if (items.isEmpty()) {
-            EmptyAnalytics(hasInactive = inactiveCount > 0)
+            EmptyAnalytics(hasInactive = inactiveCount > 0, hasPending = pendingCount > 0)
             return@Column
         }
 
@@ -151,7 +152,8 @@ fun AnalyticsScreen(subs: List<Subscription>?) {
             total = total,
             count = items.size,
             currency = currency,
-            inactiveCount = inactiveCount
+            inactiveCount = inactiveCount,
+            pendingCount = pendingCount
         )
         Spacer(Modifier.height(12.dp))
 
@@ -269,7 +271,7 @@ fun AnalyticsScreen(subs: List<Subscription>?) {
 /* ----------------------------- Building blocks ----------------------------- */
 
 @Composable
-private fun EmptyAnalytics(hasInactive: Boolean) {
+private fun EmptyAnalytics(hasInactive: Boolean, hasPending: Boolean) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -296,8 +298,11 @@ private fun EmptyAnalytics(hasInactive: Boolean) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = if (hasInactive) "Only inactive subscriptions found. Active ones show up here."
-            else "Add a subscription and your spending charts will appear here.",
+            text = when {
+                hasPending -> "Add the price and billing period to your subscriptions and they will show up here."
+                hasInactive -> "Only inactive subscriptions found. Active ones show up here."
+                else -> "Add a subscription and your spending charts will appear here."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -337,7 +342,7 @@ private fun PeriodSelector(selected: Period, onSelect: (Period) -> Unit) {
 }
 
 @Composable
-private fun HeroCard(period: Period, total: Double, count: Int, currency: String, inactiveCount: Int) {
+private fun HeroCard(period: Period, total: Double, count: Int, currency: String, inactiveCount: Int, pendingCount: Int) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -366,7 +371,8 @@ private fun HeroCard(period: Period, total: Double, count: Int, currency: String
         Spacer(Modifier.height(10.dp))
         Text(
             text = "Billing cycles are averaged, so a yearly plan is spread over 12 months." +
-                    if (inactiveCount > 0) " $inactiveCount inactive not counted." else "",
+                    (if (inactiveCount > 0) " $inactiveCount inactive not counted." else "") +
+                    (if (pendingCount > 0) " $pendingCount waiting for details." else ""),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
         )

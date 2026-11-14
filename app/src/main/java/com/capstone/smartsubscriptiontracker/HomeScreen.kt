@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -111,6 +112,8 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
     var confirmDelete by remember { mutableStateOf(false) }
     var showInterests by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
+    var fillTarget by remember { mutableStateOf<Subscription?>(null) }
+    var detailsTarget by remember { mutableStateOf<Subscription?>(null) }
 
     // Creates the user's profile document the first time they sign in.
     LaunchedEffect(user.uid) {
@@ -138,7 +141,7 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
     LaunchedEffect(subs, remindersOn) {
         val list = subs ?: return@LaunchedEffect
         val on = remindersOn ?: return@LaunchedEffect
-        val items = list.filter { !it.hidden && it.status == SubscriptionStatus.ACTIVE }.map { it.toCostItem() }
+        val items = list.filter { !it.hidden && it.status == SubscriptionStatus.ACTIVE && !it.needsDetails }.map { it.toCostItem() }
         ReminderScheduler.sync(context, items, ReminderPrefs.load(context).copy(enabled = on))
     }
     // Android 13+ asks the user before notifications can appear.
@@ -157,8 +160,11 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                 it.serviceName.contains(q, ignoreCase = true) ||
                 it.category.contains(q, ignoreCase = true)
     }
-    val active = matches.filter { it.status == SubscriptionStatus.ACTIVE }.sortedBy { it.nextRenewalDate }
-    val inactive = matches.filter { it.status == SubscriptionStatus.INACTIVE }
+    // Subscriptions added in bulk, still waiting for a price and billing period.
+    val incomplete = matches.filter { it.needsDetails }.sortedBy { it.serviceName.lowercase() }
+    val active = matches.filter { it.status == SubscriptionStatus.ACTIVE && !it.needsDetails }
+        .sortedBy { it.nextRenewalDate }
+    val inactive = matches.filter { it.status == SubscriptionStatus.INACTIVE && !it.needsDetails }
         .sortedBy { it.serviceName.lowercase() }
 
     // Selection only ever covers visible items, so a search can't hide a selected one.
@@ -197,7 +203,9 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                             selectedIds = if (allSelected) emptySet() else matchIds
                         },
                         onEdit = {
-                            matches.firstOrNull { it.id in selected }?.let { editing = it }
+                            matches.firstOrNull { it.id in selected }?.let {
+                                if (it.needsDetails) fillTarget = it else editing = it
+                            }
                         },
                         onDelete = { confirmDelete = true }
                     )
@@ -235,6 +243,7 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                         loadError = loadError,
                         query = q,
                         hasAny = shown.isNotEmpty(),
+                        incomplete = incomplete,
                         active = active,
                         inactive = inactive,
                         selected = selected,
@@ -245,6 +254,10 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                         onCardLongClick = { id ->
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             selectedIds = selected + id
+                        },
+                        onOpen = { sub ->
+                            // One tap: a yellow card opens its form, a finished one shows its details.
+                            if (sub.needsDetails) fillTarget = sub else detailsTarget = sub
                         }
                     )
                     HomeTab.ANALYTICS -> AnalyticsScreen(subs = subs)
@@ -321,8 +334,34 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                 repo.save(newSub).addOnFailureListener { toast(context, "Could not save") }
                 toast(context, "${newSub.serviceName} added")
                 showAdd = false
+            },
+            onSaveMany = { many ->
+                many.forEach { s ->
+                    repo.save(s).addOnFailureListener { toast(context, "Could not save ${s.serviceName}") }
+                }
+                toast(context, "${many.size} subscriptions added. Tap each yellow card to add its details.")
+                showAdd = false
             }
         )
+    }
+
+    // Fill in details of a subscription that was added without them
+    fillTarget?.let { target ->
+        FillDetailsSheet(
+            sub = target,
+            onDismiss = { fillTarget = null },
+            onSave = { filled ->
+                repo.save(filled).addOnFailureListener { toast(context, "Could not save details") }
+                toast(context, "${filled.serviceName} is ready")
+                fillTarget = null
+                selectedIds = emptySet()
+            }
+        )
+    }
+
+    // Read-only details of a finished subscription
+    detailsTarget?.let { target ->
+        SubscriptionDetailsSheet(sub = target, onDismiss = { detailsTarget = null })
     }
 
     // Edit sheet
@@ -683,12 +722,14 @@ private fun HomeContent(
     loadError: Boolean,
     query: String,
     hasAny: Boolean,
+    incomplete: List<Subscription>,
     active: List<Subscription>,
     inactive: List<Subscription>,
     selected: Set<String>,
     selectionMode: Boolean,
     onCardClick: (String) -> Unit,
-    onCardLongClick: (String) -> Unit
+    onCardLongClick: (String) -> Unit,
+    onOpen: (Subscription) -> Unit
 ) {
     if (loadError) {
         EmptyState(
@@ -711,43 +752,59 @@ private fun HomeContent(
             title = "No subscriptions yet",
             message = "Tap the + button below to add the first subscription you want to track."
         )
-        active.isEmpty() && inactive.isEmpty() -> EmptyState(
+        incomplete.isEmpty() && active.isEmpty() && inactive.isEmpty() -> EmptyState(
             icon = AppIcons.Search,
             title = "No matches",
             message = "Nothing in your list matches \u201C$query\u201D."
         )
-        else -> LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (active.isNotEmpty()) {
+        else -> {
+            // Section titles only help when there is more than one section.
+            val showHeaders = listOf(incomplete, active, inactive).count { it.isNotEmpty() } > 1
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (incomplete.isNotEmpty()) {
+                    if (showHeaders) {
+                        item(key = "header-incomplete") { SectionLabel("Needs details \u00B7 ${incomplete.size}") }
+                    }
+                    subscriptionItems(incomplete, false, selected, selectionMode, onCardClick, onCardLongClick, onOpen)
+                }
+                if (active.isNotEmpty()) {
+                    if (showHeaders) {
+                        item(key = "header-active") { SectionLabel("Active \u00B7 ${active.size}") }
+                    }
+                    subscriptionItems(active, false, selected, selectionMode, onCardClick, onCardLongClick, onOpen)
+                }
                 if (inactive.isNotEmpty()) {
-                    item(key = "header-active") { SectionLabel("Active \u00B7 ${active.size}") }
-                }
-                items(active, key = { it.id }) { sub ->
-                    SubscriptionCard(
-                        sub = sub,
-                        dimmed = false,
-                        selected = sub.id in selected,
-                        onClick = { if (selectionMode) onCardClick(sub.id) },
-                        onLongClick = { onCardLongClick(sub.id) }
-                    )
-                }
-            }
-            if (inactive.isNotEmpty()) {
-                item(key = "header-inactive") { SectionLabel("Inactive \u00B7 ${inactive.size}") }
-                items(inactive, key = { it.id }) { sub ->
-                    SubscriptionCard(
-                        sub = sub,
-                        dimmed = true,
-                        selected = sub.id in selected,
-                        onClick = { if (selectionMode) onCardClick(sub.id) },
-                        onLongClick = { onCardLongClick(sub.id) }
-                    )
+                    if (showHeaders) {
+                        item(key = "header-inactive") { SectionLabel("Inactive \u00B7 ${inactive.size}") }
+                    }
+                    subscriptionItems(inactive, true, selected, selectionMode, onCardClick, onCardLongClick, onOpen)
                 }
             }
         }
+    }
+}
+
+private fun LazyListScope.subscriptionItems(
+    list: List<Subscription>,
+    dimmed: Boolean,
+    selected: Set<String>,
+    selectionMode: Boolean,
+    onCardClick: (String) -> Unit,
+    onCardLongClick: (String) -> Unit,
+    onOpen: (Subscription) -> Unit
+) {
+    items(list, key = { it.id }) { sub ->
+        SubscriptionCard(
+            sub = sub,
+            dimmed = dimmed,
+            selected = sub.id in selected,
+            onClick = { if (selectionMode) onCardClick(sub.id) else onOpen(sub) },
+            onLongClick = { onCardLongClick(sub.id) }
+        )
     }
 }
 
@@ -770,16 +827,22 @@ private fun SubscriptionCard(
     onLongClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(18.dp)
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.outlineVariant
-    val fill = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-    else MaterialTheme.colorScheme.surface
+    val needs = sub.needsDetails
+    val borderColor = when {
+        selected || needs -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val fill = when {
+        selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+        needs -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        else -> MaterialTheme.colorScheme.surface
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (dimmed) 0.6f else 1f)
-            .border(if (selected) 2.dp else 1.dp, borderColor, shape)
+            .border(if (selected) 2.dp else if (needs) 1.5.dp else 1.dp, borderColor, shape)
             .background(fill, shape)
             .clip(shape)
             .combinedClickable(
@@ -817,28 +880,40 @@ private fun SubscriptionCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = cycleLabel(sub),
+                text = if (needs) "Add price and billing period" else cycleLabel(sub),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (needs) {
             Text(
-                text = formatPrice(sub),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                text = "Add details",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             )
-            if (dimmed) {
+        } else {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Inactive",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = formatPrice(sub),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            } else {
-                RenewalTag(sub.nextRenewalDate)
+                if (dimmed) {
+                    Text(
+                        "Inactive",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    RenewalTag(sub.nextRenewalDate)
+                }
             }
         }
     }
