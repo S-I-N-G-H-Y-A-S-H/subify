@@ -130,4 +130,3 @@ GitHub: [@S-I-N-G-H-Y-A-S-H](https://github.com/S-I-N-G-H-Y-A-S-H)
 
 ---
 
-\<p align="center">   \<strong>Subify – Manage Your Subscriptions, Simplify Your Spending.\</strong> \</p>
