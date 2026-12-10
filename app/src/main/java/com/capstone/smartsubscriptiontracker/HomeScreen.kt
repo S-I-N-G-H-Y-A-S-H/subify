@@ -84,6 +84,10 @@ import com.capstone.smartsubscriptiontracker.data.Subscription
 import com.capstone.smartsubscriptiontracker.data.SubscriptionRepository
 import com.capstone.smartsubscriptiontracker.data.SubscriptionStatus
 import com.capstone.smartsubscriptiontracker.data.UserRepository
+import com.capstone.smartsubscriptiontracker.voice.VoiceAction
+import com.capstone.smartsubscriptiontracker.voice.VoiceCaptureOverlay
+import com.capstone.smartsubscriptiontracker.voice.VoiceItem
+import com.capstone.smartsubscriptiontracker.voice.VoiceParser
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.catch
@@ -93,6 +97,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Date
 import java.util.Locale
 
 private enum class HomeTab { HOME, ANALYTICS }
@@ -114,6 +119,10 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
     var showAdd by remember { mutableStateOf(false) }
     var fillTarget by remember { mutableStateOf<Subscription?>(null) }
     var detailsTarget by remember { mutableStateOf<Subscription?>(null) }
+    val catalogue = remember { CatalogueRepository.get(context) }
+    var showVoiceUpdate by remember { mutableStateOf(false) }
+    // Parsed changes waiting for confirmation, oldest first; one is shown at a time.
+    var voiceQueue by remember { mutableStateOf(listOf<Pair<VoiceItem, Subscription>>()) }
 
     // Creates the user's profile document the first time they sign in.
     LaunchedEffect(user.uid) {
@@ -214,7 +223,8 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                         photoData = photoData,
                         query = query,
                         onQueryChange = { query = it },
-                        onAvatarClick = { scope.launch { drawerState.open() } }
+                        onAvatarClick = { scope.launch { drawerState.open() } },
+                        onVoiceClick = { showVoiceUpdate = true }
                     )
                 }
             },
@@ -341,6 +351,21 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                 }
                 toast(context, "${many.size} subscriptions added. Tap each yellow card to add its details.")
                 showAdd = false
+            },
+            onSaveVoice = { many ->
+                many.forEach { s ->
+                    repo.save(s).addOnFailureListener { toast(context, "Could not save ${s.serviceName}") }
+                }
+                val withPrice = many.count { !it.needsDetails }
+                toast(
+                    context,
+                    when {
+                        withPrice == many.size -> "${many.size} subscriptions added"
+                        withPrice == 0 -> "${many.size} added as yellow cards — tap each to add details"
+                        else -> "${many.size} added — tap the yellow cards to finish their details"
+                    }
+                )
+                showAdd = false
             }
         )
     }
@@ -375,6 +400,125 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
             }
         )
     }
+
+    // Update with voice: capture, parse, then confirm one change at a time.
+    if (showVoiceUpdate) {
+        VoiceCaptureOverlay(
+            title = "Update with voice",
+            hint = "Say things like \u201CNetflix ka price 400 kardo\u201D, \u201CNetflix monthly se yearly\u201D or \u201CNetflix band karo\u201D",
+            parse = { transcript -> VoiceParser.parse(transcript, catalogue, shown) },
+            onParsed = { items ->
+                showVoiceUpdate = false
+                voiceQueue = resolveVoiceTargets(items, shown)
+            },
+            onDismiss = { showVoiceUpdate = false },
+            fallbackLabel = "edit it manually from the list",
+            onFallback = { showVoiceUpdate = false }
+        )
+    }
+
+    voiceQueue.firstOrNull()?.let { (item, sub) ->
+        when (item.action) {
+            // Price / cycle / renewal all open the same edit sheet. Apply whatever the
+            // voice command provided — the model sometimes labels the action loosely
+            // (e.g. UPDATE_PRICE with a cycle attached), so merge every field it sent.
+            VoiceAction.UPDATE_PRICE, VoiceAction.UPDATE_CYCLE, VoiceAction.UPDATE_RENEWAL -> {
+                val newCycle = item.cycle ?: sub.billingCycle
+                val hadNoPrice = sub.price <= 0.0
+                var modified = sub.copy(
+                    price = item.price ?: sub.price,
+                    currency = item.currency ?: sub.currency,
+                    billingCycle = newCycle,
+                    customInterval = if (newCycle == BillingCycle.CUSTOM) item.customInterval ?: sub.customInterval else null,
+                    customUnit = if (newCycle == BillingCycle.CUSTOM) item.customUnit ?: sub.customUnit else null
+                )
+                modified = when {
+                    item.renewalDate != null -> modified.copy(
+                        nextRenewalDate = Timestamp(
+                            Date.from(item.renewalDate.atStartOfDay(ZoneId.systemDefault()).toInstant())
+                        )
+                    )
+                    // A yellow card getting its details by voice: the renewal becomes
+                    // one cycle ahead, not the day the card was created.
+                    // A yellow card getting its details by voice: the renewal becomes
+                    // one cycle ahead, not the day the card was created.
+                    hadNoPrice && (item.price != null || item.cycle != null) -> modified.copy(
+                        nextRenewalDate = Timestamp(
+                            Date.from(
+                                defaultRenewalFor(newCycle, item.customInterval, item.customUnit)
+                                    .atStartOfDay(ZoneId.systemDefault()).toInstant()
+                            )
+                        )
+                    )
+                    // Cycle changed by voice: the next renewal moves to one full new
+                    // cycle ahead, so a Monthly -> Yearly switch doesn't leave a
+                    // stale monthly renewal date behind.
+                    item.cycle != null && newCycle != sub.billingCycle -> modified.copy(
+                        nextRenewalDate = Timestamp(
+                            Date.from(
+                                defaultRenewalFor(newCycle, item.customInterval, item.customUnit)
+                                    .atStartOfDay(ZoneId.systemDefault()).toInstant()
+                            )
+                        )
+                    )
+                    else -> modified
+                }
+                EditSubscriptionSheet(
+                    sub = modified,
+                    onDismiss = { voiceQueue = voiceQueue.drop(1) },
+                    onSave = { updated ->
+                        repo.save(updated).addOnFailureListener { toast(context, "Could not save changes") }
+                        voiceQueue = voiceQueue.drop(1)
+                    }
+                )
+            }
+            VoiceAction.UPDATE_STATUS -> {
+                val toStatus = if (item.status == "INACTIVE") SubscriptionStatus.INACTIVE else SubscriptionStatus.ACTIVE
+                val label = if (toStatus == SubscriptionStatus.INACTIVE) "inactive" else "active"
+                AlertDialog(
+                    onDismissRequest = { voiceQueue = voiceQueue.drop(1) },
+                    title = { Text("Mark \u201C${sub.serviceName}\u201D as $label?") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                repo.setStatus(sub.id, toStatus)
+                                    .addOnFailureListener { toast(context, "Could not update") }
+                                voiceQueue = voiceQueue.drop(1)
+                            }
+                        ) { Text("Yes, mark $label", fontWeight = FontWeight.SemiBold) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { voiceQueue = voiceQueue.drop(1) }) { Text("Cancel") }
+                    }
+                )
+            }
+            VoiceAction.DELETE -> {
+                AlertDialog(
+                    onDismissRequest = { voiceQueue = voiceQueue.drop(1) },
+                    title = { Text("Delete \u201C${sub.serviceName}\u201D?") },
+                    text = { Text("It will be permanently removed. This can't be undone.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                repo.deleteMany(listOf(sub.id))
+                                    .addOnFailureListener { toast(context, "Could not delete") }
+                                toast(context, "${sub.serviceName} deleted")
+                                voiceQueue = voiceQueue.drop(1)
+                            },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) { Text("Delete", fontWeight = FontWeight.SemiBold) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { voiceQueue = voiceQueue.drop(1) }) { Text("Cancel") }
+                    }
+                )
+            }
+            VoiceAction.ADD -> {
+                toast(context, "New subscriptions are added with the + button")
+                voiceQueue = voiceQueue.drop(1)
+            }
+        }
+    }
 }
 
 private fun toast(context: Context, message: String) {
@@ -391,7 +535,8 @@ private fun HomeTopBar(
     photoData: String?,
     query: String,
     onQueryChange: (String) -> Unit,
-    onAvatarClick: () -> Unit
+    onAvatarClick: () -> Unit,
+    onVoiceClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -404,6 +549,25 @@ private fun HomeTopBar(
     ) {
         UserAvatar(name = name, photoData = photoData, size = 44.dp, onClick = onAvatarClick, clickLabel = "Open menu")
         SearchField(query = query, onQueryChange = onQueryChange, modifier = Modifier.weight(1f))
+        MicButton(onClick = onVoiceClick)
+    }
+}
+
+@Composable
+private fun MicButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = "Update with voice") { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            AppIcons.Mic, "Update with voice",
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(22.dp)
+        )
     }
 }
 
@@ -1016,4 +1180,44 @@ private fun formatPrice(s: Subscription): String {
         maximumFractionDigits = 2
     }
     return symbol + format.format(s.price)
+}
+
+/* ------------------------ Update with voice ------------------------ */
+
+/** Pairs each spoken command with the subscription it targets (doc id, then name match). */
+private fun resolveVoiceTargets(
+    items: List<VoiceItem>,
+    subs: List<Subscription>
+): List<Pair<VoiceItem, Subscription>> =
+    items.mapNotNull { item ->
+        val sub = subs.firstOrNull { item.serviceId.isNotBlank() && it.id == item.serviceId }
+            ?: subs.firstOrNull { it.serviceName.equals(item.name, ignoreCase = true) }
+            ?: subs.firstOrNull {
+                it.serviceName.contains(item.name, ignoreCase = true) ||
+                        item.name.contains(it.serviceName, ignoreCase = true)
+            }
+        sub?.let { item to it }
+    }
+
+/** One cycle ahead from today — used when a yellow card gets its details by voice. */
+private fun defaultRenewalFor(
+    cycle: BillingCycle,
+    interval: Int?,
+    unit: IntervalUnit?
+): LocalDate {
+    val today = LocalDate.now()
+    return when (cycle) {
+        BillingCycle.MONTHLY -> today.plusMonths(1)
+        BillingCycle.QUARTERLY -> today.plusMonths(3)
+        BillingCycle.YEARLY -> today.plusYears(1)
+        BillingCycle.CUSTOM -> {
+            val n = (interval ?: 1).coerceAtLeast(1).toLong()
+            when (unit ?: IntervalUnit.MONTH) {
+                IntervalUnit.DAY -> today.plusDays(n)
+                IntervalUnit.WEEK -> today.plusWeeks(n)
+                IntervalUnit.MONTH -> today.plusMonths(n)
+                IntervalUnit.YEAR -> today.plusYears(n)
+            }
+        }
+    }
 }

@@ -226,4 +226,18 @@ object AppIcons {
             moveTo(9.5f, 6f); lineTo(15.5f, 12f); lineTo(9.5f, 18f)
         }
     }
+
+    val Mic: ImageVector by lazy {
+        outlineIcon("Mic") {
+            moveTo(9.25f, 6.25f)
+            arcTo(2.75f, 2.75f, 0f, false, true, 14.75f, 6.25f)   // top cap of the mic body
+            lineTo(14.75f, 11f)
+            arcTo(2.75f, 2.75f, 0f, false, true, 9.25f, 11f)      // bottom cap
+            close()
+            moveTo(6f, 11.5f)
+            arcTo(6f, 6f, 0f, false, false, 18f, 11.5f)           // holder, bows downward
+            moveTo(12f, 17.5f); lineTo(12f, 20.5f)                // stem
+            moveTo(9f, 20.5f); lineTo(15f, 20.5f)                 // base
+        }
+    }
 }

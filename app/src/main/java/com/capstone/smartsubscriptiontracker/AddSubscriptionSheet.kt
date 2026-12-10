@@ -2,6 +2,7 @@ package com.capstone.smartsubscriptiontracker
 
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -75,6 +76,11 @@ import com.capstone.smartsubscriptiontracker.data.CatalogueRepository
 import com.capstone.smartsubscriptiontracker.data.CatalogueService
 import com.capstone.smartsubscriptiontracker.data.IntervalUnit
 import com.capstone.smartsubscriptiontracker.data.Subscription
+import com.capstone.smartsubscriptiontracker.voice.VoiceAction
+import com.capstone.smartsubscriptiontracker.voice.VoiceCaptureOverlay
+import com.capstone.smartsubscriptiontracker.voice.VoiceItem
+import com.capstone.smartsubscriptiontracker.voice.VoiceParser
+import com.capstone.smartsubscriptiontracker.voice.VoiceReviewSheet
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -162,7 +168,8 @@ fun AddSubscriptionSheet(
     interests: List<String>,
     onDismiss: () -> Unit,
     onSave: (Subscription) -> Unit,
-    onSaveMany: (List<Subscription>) -> Unit
+    onSaveMany: (List<Subscription>) -> Unit,
+    onSaveVoice: (List<Subscription>) -> Unit = onSaveMany
 ) {
     val context = LocalContext.current
     val catalogue = remember { CatalogueRepository.get(context) }
@@ -171,10 +178,62 @@ fun AddSubscriptionSheet(
     var query by remember { mutableStateOf("") }
     var selectedIds by remember { mutableStateOf(listOf<String>()) }
     var picked by remember { mutableStateOf<CatalogueService?>(null) }
+    var showVoice by remember { mutableStateOf(false) }
+    var voicePrefill by remember { mutableStateOf<VoiceItem?>(null) }
+    // Subscriptions understood from speech, waiting on the review screen.
+    var reviewItems by remember { mutableStateOf(listOf<VoiceItem>()) }
 
     BackHandler(enabled = picked != null) { picked = null }
     // The form needs room, so open the sheet fully once a service is chosen.
     LaunchedEffect(picked) { if (picked != null) sheetState.expand() }
+
+    // Add with voice: capture Hinglish/English speech, parse it with Gemini, then
+    // collect the result on the review screen — nothing is saved before that.
+    if (showVoice) {
+        VoiceCaptureOverlay(
+            title = "Add with voice",
+            hint = "Say things like \u201CNetflix add kardo 300 rs per month\u201D or \u201CNetflix aur spotify add karo\u201D",
+            parse = { transcript -> VoiceParser.parse(transcript, catalogue) },
+            onParsed = { items ->
+                showVoice = false
+                val adds = items.filter { it.action == VoiceAction.ADD && it.name.isNotBlank() }
+                if (adds.isEmpty()) {
+                    Toast.makeText(context, "No new subscription was recognised", Toast.LENGTH_SHORT).show()
+                } else {
+                    reviewItems = reviewItems + adds
+                }
+            },
+            onDismiss = { showVoice = false },
+            fallbackLabel = "add the subscription manually",
+            onFallback = { showVoice = false }
+        )
+    }
+
+    // Review screen: every voice result lands here before anything is saved.
+    if (reviewItems.isNotEmpty() && picked == null) {
+        VoiceReviewSheet(
+            items = reviewItems,
+            catalogue = catalogue,
+            onDismiss = { reviewItems = emptyList() },
+            onRemove = { index ->
+                reviewItems = reviewItems.filterIndexed { i, _ -> i != index }
+            },
+            onConfirm = {
+                val subs = reviewItems.map {
+                    if ((it.price ?: 0.0) > 0.0) completeForVoice(it, catalogue)
+                    else draftForVoice(it, catalogue)
+                }
+                reviewItems = emptyList()
+                onSaveVoice(subs)
+            },
+            onAddVoice = { showVoice = true },
+            onAddManually = { item ->
+                reviewItems = reviewItems - item
+                voicePrefill = item
+                picked = serviceForVoice(item, catalogue)
+            }
+        )
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         val current = picked
@@ -188,6 +247,7 @@ fun AddSubscriptionSheet(
                     selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
                 },
                 onManual = { typed ->
+                    voicePrefill = null
                     picked = CatalogueService(
                         id = "", name = typed, category = "", domain = "", description = ""
                     )
@@ -196,11 +256,15 @@ fun AddSubscriptionSheet(
                     val chosen = selectedIds.mapNotNull { id -> catalogue.services.firstOrNull { it.id == id } }
                     when {
                         // One service: fill in its details right now.
-                        chosen.size == 1 -> picked = chosen.first()
+                        chosen.size == 1 -> {
+                            voicePrefill = null
+                            picked = chosen.first()
+                        }
                         // Several: add them all, details are filled in later from Home.
                         chosen.size > 1 -> onSaveMany(chosen.map { placeholderFor(it, catalogue) })
                     }
-                }
+                },
+                onVoice = { showVoice = true }
             )
         } else {
             val categoryLabel =
@@ -208,8 +272,9 @@ fun AddSubscriptionSheet(
             DetailsForm(
                 service = current,
                 categoryLabel = categoryLabel,
-                onBack = { picked = null },
-                onSave = onSave
+                onBack = { picked = null; voicePrefill = null },
+                onSave = onSave,
+                voice = voicePrefill
             )
         }
     }
@@ -235,7 +300,8 @@ private fun ServiceList(
     selectedIds: List<String>,
     onToggle: (String) -> Unit,
     onManual: (String) -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: () -> Unit,
+    onVoice: () -> Unit
 ) {
     val context = LocalContext.current
     val catalogue = remember { CatalogueRepository.get(context) }
@@ -282,6 +348,34 @@ private fun ServiceList(
             ),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
         )
+        Spacer(Modifier.height(12.dp))
+
+        // Add with voice entry point, right under the search field.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp))
+                .clickable(onClickLabel = "Add with voice", role = Role.Button) { onVoice() }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(AppIcons.Mic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Add with voice",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "Hinglish works too",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         Spacer(Modifier.height(8.dp))
 
         LazyColumn(
@@ -502,16 +596,19 @@ private fun DetailsForm(
     onBack: () -> Unit,
     onSave: (Subscription) -> Unit,
     existing: Subscription? = null,
-    saveLabel: String = "Add subscription"
+    saveLabel: String = "Add subscription",
+    voice: VoiceItem? = null
 ) {
     val isManual = service.id.isEmpty()
     var name by remember { mutableStateOf(service.name) }
-    var priceText by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf("INR") }
-    var cycle by remember { mutableStateOf(BillingCycle.MONTHLY) }
-    var intervalText by remember { mutableStateOf("1") }
-    var unit by remember { mutableStateOf(IntervalUnit.MONTH) }
-    var chosenDate by remember { mutableStateOf<LocalDate?>(null) }
+    var priceText by remember {
+        mutableStateOf(voice?.price?.takeIf { it > 0.0 }?.let(::priceTextOf) ?: "")
+    }
+    var currency by remember { mutableStateOf(voice?.currency ?: "INR") }
+    var cycle by remember { mutableStateOf(voice?.cycle ?: BillingCycle.MONTHLY) }
+    var intervalText by remember { mutableStateOf((voice?.customInterval ?: 1).toString()) }
+    var unit by remember { mutableStateOf(voice?.customUnit ?: IntervalUnit.MONTH) }
+    var chosenDate by remember { mutableStateOf(voice?.renewalDate) }
     var showDate by remember { mutableStateOf(false) }
 
     val interval = intervalText.toIntOrNull() ?: 0
@@ -637,6 +734,7 @@ private fun DetailsForm(
                 Spacer(Modifier.width(12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     UNITS.forEach { (u, label) ->
@@ -758,4 +856,56 @@ fun FillDetailsSheet(
             saveLabel = "Save details"
         )
     }
+}
+
+/* ------------------------- Voice add helpers ------------------------- */
+
+private fun priceTextOf(p: Double): String =
+    if (p % 1.0 == 0.0) p.toLong().toString() else String.format(java.util.Locale.US, "%.2f", p)
+
+/** Catalogue match for a spoken name, or a "manual" service when nothing matched. */
+private fun serviceForVoice(item: VoiceItem, catalogue: Catalogue): CatalogueService =
+    catalogue.services.firstOrNull { it.id == item.serviceId && it.id.isNotEmpty() }
+        ?: CatalogueService(id = "", name = item.name.trim(), category = "", domain = "", description = "")
+
+/** A finished subscription built from a reviewed voice item that had a price. */
+private fun completeForVoice(item: VoiceItem, catalogue: Catalogue): Subscription {
+    val service = serviceForVoice(item, catalogue)
+    val cycle = item.cycle ?: BillingCycle.MONTHLY
+    var renewal = item.renewalDate
+        ?: defaultRenewal(cycle, item.customInterval ?: 1, item.customUnit ?: IntervalUnit.MONTH)
+    // Ignore any past date the model may have produced.
+    if (renewal.isBefore(LocalDate.now())) {
+        renewal = defaultRenewal(cycle, item.customInterval ?: 1, item.customUnit ?: IntervalUnit.MONTH)
+    }
+    return Subscription(
+        serviceId = service.id,
+        serviceName = service.name.ifBlank { item.name.trim() },
+        category = if (service.category.isEmpty()) "Other" else catalogue.categoryName(service.category),
+        price = item.price ?: 0.0,
+        currency = item.currency ?: "INR",
+        billingCycle = cycle,
+        customInterval = if (cycle == BillingCycle.CUSTOM) item.customInterval else null,
+        customUnit = if (cycle == BillingCycle.CUSTOM) item.customUnit else null,
+        startDate = Timestamp.now(),
+        nextRenewalDate = Timestamp(
+            Date.from(renewal.atStartOfDay(ZoneId.systemDefault()).toInstant())
+        )
+    )
+}
+
+private fun draftForVoice(item: VoiceItem, catalogue: Catalogue): Subscription {
+    val service = serviceForVoice(item, catalogue)
+    return Subscription(
+        serviceId = service.id,
+        serviceName = service.name.ifBlank { item.name.trim() },
+        category = if (service.category.isEmpty()) "Other" else catalogue.categoryName(service.category),
+        price = 0.0, // yellow card: the user confirms details from Home, one by one
+        currency = item.currency ?: "INR",
+        billingCycle = item.cycle ?: BillingCycle.MONTHLY,
+        customInterval = item.customInterval,
+        customUnit = item.customUnit,
+        startDate = Timestamp.now(),
+        nextRenewalDate = Timestamp.now()
+    )
 }
