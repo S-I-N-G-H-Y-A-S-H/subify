@@ -51,6 +51,9 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import com.capstone.smartsubscriptiontracker.data.isArchived
 
 // Category colours. Every colour is also named in the legend, so colour is never the only clue.
 private val ChartColors = listOf(
@@ -76,7 +79,7 @@ private fun Period.suffix() = when (this) {
 }
 
 @Composable
-fun AnalyticsScreen(subs: List<Subscription>?) {
+fun AnalyticsScreen(subs: List<Subscription>?, onOpenArchived: () -> Unit) {
     if (subs == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
@@ -86,20 +89,36 @@ fun AnalyticsScreen(subs: List<Subscription>?) {
 
     var period by rememberSaveable { mutableStateOf(Period.MONTH) }
     var currencyPref by rememberSaveable { mutableStateOf("") }
+    var includeArchived by rememberSaveable { mutableStateOf(false) }
 
-    // Only active, visible subscriptions count. Hidden or inactive ones are left out.
+    // Only active, visible subscriptions cost money right now.
+    // Only active, visible, non-archived subscriptions cost money right now.
     val live = remember(subs) {
-        subs.filter { !it.hidden && it.status == SubscriptionStatus.ACTIVE && !it.needsDetails }
+        subs.filter {
+            !it.hidden && !it.isArchived &&
+                    it.status == SubscriptionStatus.ACTIVE && !it.needsDetails
+        }
     }
-    val inactiveCount = subs.count { !it.hidden && it.status == SubscriptionStatus.INACTIVE }
-    val pendingCount = subs.count { !it.hidden && it.needsDetails }
+    // Archived ones keep their history but are no longer charged.
+    val archived = remember(subs) {
+        subs.filter { !it.hidden && it.isArchived && !it.needsDetails }
+    }
+    val inactiveCount = subs.count { !it.hidden && it.status == SubscriptionStatus.INACTIVE && !it.isArchived }
+    val pendingCount = subs.count { !it.hidden && it.needsDetails && !it.isArchived }
 
-    val currencies = live.map { it.currency }.distinct().sortedBy { if (it == "INR") 0 else 1 }
+    val currencies = remember(live, archived) {
+        (live + archived).map { it.currency }.distinct().sortedBy { if (it == "INR") 0 else 1 }
+    }
     val currency = currencyPref.takeIf { it in currencies } ?: currencies.firstOrNull() ?: "INR"
     val today = remember { LocalDate.now() }
     val items = remember(live, currency) {
         live.filter { it.currency == currency }.map { it.toCostItem() }
     }
+    val archivedItems = remember(archived, currency) {
+        archived.filter { it.currency == currency }.map { it.toCostItem() }
+    }
+    val scopedItems = if (includeArchived) items + archivedItems else items
+    val costOf: (CostItem) -> Double = { it.scopedCostFor(period, today) }
 
     Column(
         modifier = Modifier
@@ -133,67 +152,215 @@ fun AnalyticsScreen(subs: List<Subscription>?) {
                 }
             }
         }
+
+        if (archived.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            ScopeSelector(
+                includeArchived = includeArchived,
+                archivedCount = archived.size,
+                onChange = { includeArchived = it }
+            )
+        }
         Spacer(Modifier.height(14.dp))
 
         if (items.isEmpty()) {
-            EmptyAnalytics(hasInactive = inactiveCount > 0, hasPending = pendingCount > 0)
-            return@Column
+            if (archivedItems.isEmpty()) {
+                EmptyAnalytics(
+                    hasInactive = inactiveCount > 0,
+                    hasPending = pendingCount > 0,
+                    hasArchived = archived.isNotEmpty()
+                )
+                return@Column
+            }
+            if (!includeArchived) {
+                ArchivedOnlyAnalytics(
+                    count = archivedItems.size,
+                    total = archivedItems.sumOf { it.totalSpent(today) },
+                    currency = currency,
+                    onInclude = { includeArchived = true }
+                )
+                return@Column
+            }
         }
 
-        PeriodSelector(selected = period, onSelect = { period = it })
-        Spacer(Modifier.height(14.dp))
+        if (scopedItems.isNotEmpty()) {
+            PeriodSelector(selected = period, onSelect = { period = it })
+            Spacer(Modifier.height(14.dp))
 
-        val total = items.sumOf { it.costFor(period) }
-        val ranked = remember(items, period) { topSpenders(items, period) }
-        val upcoming = remember(items) { upcomingRenewals(items, today) }
+            val total = scopedItems.sumOf(costOf)
+            val ranked = topSpenders(scopedItems, costOf)
+            val upcoming = remember(items) { upcomingRenewals(items, today) }
 
-        HeroCard(
-            period = period,
-            total = total,
-            count = items.size,
-            currency = currency,
-            inactiveCount = inactiveCount,
-            pendingCount = pendingCount
+            HeroCard(
+                period = period,
+                total = total,
+                count = scopedItems.size,
+                currency = currency,
+                inactiveCount = inactiveCount,
+                pendingCount = pendingCount,
+                archivedCount = if (includeArchived) archivedItems.size else 0
+            )
+            Spacer(Modifier.height(12.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val top = ranked.first()
+                StatTile(
+                    label = "Highest cost",
+                    value = top.name,
+                    detail = formatMoney(costOf(top), currency) + period.suffix(),
+                    modifier = Modifier.weight(1f)
+                )
+                val next = upcoming.firstOrNull()
+                StatTile(
+                    label = "Next renewal",
+                    value = next?.item?.name ?: "None soon",
+                    detail = if (next != null) relativeDay(today, next.date) else "Nothing in 30 days",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+
+            // ---- Upcoming payments chart ----
+            val buckets = remember(items, period) { projectedBuckets(items, period, today) }
+            var selectedBar by remember(period) { mutableStateOf(0) }
+            val bucketTitle = when (period) {
+                Period.MONTH -> "Next 6 months"
+                Period.QUARTER -> "Next 4 quarters"
+                Period.YEAR -> "Next 12 months"
+            }
+            SectionCard(
+                title = "Payments ahead",
+                subtitle = "$bucketTitle, based on your renewal dates" +
+                        if (items.isEmpty()) " · no active subscriptions" else ""
+            ) {
+                if (items.isEmpty()) {
+                    Text(
+                        "Archived subscriptions don't renew, so there is nothing to project ahead.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    val b = buckets[selectedBar.coerceIn(0, buckets.lastIndex)]
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = b.label + " " + b.start.year,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = formatMoney(b.total, currency),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    BarChart(
+                        buckets = buckets,
+                        currency = currency,
+                        selected = selectedBar,
+                        onSelect = { selectedBar = it }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Tap a bar to see that period. Yearly plans show up in the month they renew.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // ---- Category breakdown ----
+            // ---- Category breakdown ----
+            val slices = groupSmallCategories(categoryBreakdown(scopedItems, costOf))
+            SectionCard(
+                title = "By category",
+                subtitle = "Share of your spending per " + period.noun() +
+                        if (includeArchived) " · archived at historical average" else ""
+            ) {
+                CategoryBreakdown(slices = slices, total = total, currency = currency)
+            }
+            Spacer(Modifier.height(12.dp))
+
+            // ---- Top subscriptions ----
+            SectionCard(title = "Biggest subscriptions", subtitle = "Cost per " + period.noun()) {
+                val topFive = ranked.take(5)
+                val maxCost = costOf(topFive.first()).coerceAtLeast(0.0001)
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    topFive.forEach { item ->
+                        TopRow(
+                            item = item,
+                            fraction = (costOf(item) / maxCost).toFloat(),
+                            amount = formatMoney(costOf(item), currency) + period.suffix()
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            // ---- Upcoming renewals ----
+            val due = upcoming.sumOf { it.item.price }
+            SectionCard(
+                title = "Renewing in 30 days",
+                subtitle = if (upcoming.isEmpty()) "Nothing is due" else formatMoney(due, currency) + " due across " + upcoming.size +
+                        if (upcoming.size == 1) " renewal" else " renewals"
+            ) {
+                if (upcoming.isEmpty()) {
+                    Text(
+                        "You have no renewals in the next 30 days.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        upcoming.take(8).forEach { u -> UpcomingRow(u, today, currency) }
+                        if (upcoming.size > 8) {
+                            Text(
+                                "+ ${upcoming.size - 8} more",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // ---- Total spent so far (active + archived history) ----
+        val archivedLifetime = archivedItems.sumOf { it.totalSpent(today) }
+        TotalSpentCard(
+            total = scopedItems.sumOf { it.totalSpent(today) },
+            activeCount = items.size,
+            archivedCount = if (includeArchived) archivedItems.size else 0,
+            archivedTotal = archivedLifetime,
+            currency = currency
         )
         Spacer(Modifier.height(12.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val top = ranked.first()
-            StatTile(
-                label = "Highest cost",
-                value = top.name,
-                detail = formatMoney(top.costFor(period), currency) + period.suffix(),
-                modifier = Modifier.weight(1f)
-            )
-            val next = upcoming.firstOrNull()
-            StatTile(
-                label = "Next renewal",
-                value = next?.item?.name ?: "None soon",
-                detail = if (next != null) relativeDay(today, next.date) else "Nothing in 30 days",
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-
-        // ---- Upcoming payments chart ----
-        val buckets = remember(items, period) { projectedBuckets(items, period, today) }
-        var selectedBar by remember(period) { mutableStateOf(0) }
-        val bucketTitle = when (period) {
-            Period.MONTH -> "Next 6 months"
-            Period.QUARTER -> "Next 4 quarters"
-            Period.YEAR -> "Next 12 months"
-        }
-        SectionCard(title = "Payments ahead", subtitle = "$bucketTitle, based on your renewal dates") {
-            val b = buckets[selectedBar.coerceIn(0, buckets.lastIndex)]
+        // ---- Past spending ----
+            val history = remember(scopedItems, includeArchived) {
+                historyBuckets(scopedItems, 6, today)
+            }
+        var historySelected by rememberSaveable { mutableStateOf(5) }
+        SectionCard(
+            title = "Past spending",
+            subtitle = ("Estimated from your billing cycles, last 6 months" +
+                    if (includeArchived) " · archived included" else "")
+        ) {
+            val hb = history[historySelected.coerceIn(0, history.lastIndex)]
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = b.label + " " + b.start.year,
+                    text = hb.label + " " + hb.start.year,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = formatMoney(b.total, currency),
+                    text = formatMoney(hb.total, currency),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -201,69 +368,37 @@ fun AnalyticsScreen(subs: List<Subscription>?) {
             }
             Spacer(Modifier.height(12.dp))
             BarChart(
-                buckets = buckets,
+                buckets = history,
                 currency = currency,
-                selected = selectedBar,
-                onSelect = { selectedBar = it }
+                selected = historySelected,
+                onSelect = { historySelected = it }
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Tap a bar to see that period. Yearly plans show up in the month they renew.",
+                text = "Tap a bar for the exact amount. Archived subscriptions stop at their archive date.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Spacer(Modifier.height(12.dp))
 
-        // ---- Category breakdown ----
-        val slices = remember(items, period) { groupSmallCategories(categoryBreakdown(items, period)) }
-        SectionCard(title = "By category", subtitle = "Share of your spending per " + period.noun()) {
-            CategoryBreakdown(slices = slices, total = total, currency = currency)
-        }
-        Spacer(Modifier.height(12.dp))
-
-        // ---- Top subscriptions ----
-        SectionCard(title = "Biggest subscriptions", subtitle = "Cost per " + period.noun()) {
-            val topFive = ranked.take(5)
-            val maxCost = topFive.first().costFor(period).coerceAtLeast(0.0001)
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                topFive.forEach { item ->
-                    TopRow(
-                        item = item,
-                        fraction = (item.costFor(period) / maxCost).toFloat(),
-                        amount = formatMoney(item.costFor(period), currency) + period.suffix()
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-
-        // ---- Upcoming renewals ----
-        val due = upcoming.sumOf { it.item.price }
-        SectionCard(
-            title = "Renewing in 30 days",
-            subtitle = if (upcoming.isEmpty()) "Nothing is due" else formatMoney(due, currency) + " due across " + upcoming.size +
-                    if (upcoming.size == 1) " renewal" else " renewals"
-        ) {
-            if (upcoming.isEmpty()) {
-                Text(
-                    "You have no renewals in the next 30 days.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
+        // ---- Archived subscriptions ----
+        if (archivedItems.isNotEmpty()) {
+            SectionCard(
+                title = "Archived subscriptions",
+                subtitle = if (includeArchived)
+                    "${archivedItems.size} kept for your records"
+                else
+                    "Not counted — switch to \"Include archived\" to add them"
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    upcoming.take(8).forEach { u -> UpcomingRow(u, today, currency) }
-                    if (upcoming.size > 8) {
-                        Text(
-                            "+ ${upcoming.size - 8} more",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    archivedItems.forEach { ArchivedSpendRow(item = it, today = today, currency = currency) }
                 }
+                TextButton(onClick = onOpenArchived) { Text("Manage archived") }
             }
+            Spacer(Modifier.height(12.dp))
         }
+
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -271,7 +406,7 @@ fun AnalyticsScreen(subs: List<Subscription>?) {
 /* ----------------------------- Building blocks ----------------------------- */
 
 @Composable
-private fun EmptyAnalytics(hasInactive: Boolean, hasPending: Boolean) {
+private fun EmptyAnalytics(hasInactive: Boolean, hasPending: Boolean, hasArchived: Boolean = false) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -300,6 +435,7 @@ private fun EmptyAnalytics(hasInactive: Boolean, hasPending: Boolean) {
         Text(
             text = when {
                 hasPending -> "Add the price and billing period to your subscriptions and they will show up here."
+                hasArchived -> "Only archived subscriptions found. Use \"Include archived\" above to see their spending."
                 hasInactive -> "Only inactive subscriptions found. Active ones show up here."
                 else -> "Add a subscription and your spending charts will appear here."
             },
@@ -341,8 +477,190 @@ private fun PeriodSelector(selected: Period, onSelect: (Period) -> Unit) {
     }
 }
 
+
 @Composable
-private fun HeroCard(period: Period, total: Double, count: Int, currency: String, inactiveCount: Int, pendingCount: Int) {
+private fun ScopeSelector(
+    includeArchived: Boolean,
+    archivedCount: Int,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
+            .padding(4.dp)
+    ) {
+        listOf(
+            false to "Active only",
+            true to "Include archived ($archivedCount)"
+        ).forEach { (value, label) ->
+            val selected = includeArchived == value
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+                    )
+                    .clickable(role = Role.Tab) { onChange(value) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TotalSpentCard(
+    total: Double,
+    activeCount: Int,
+    archivedCount: Int,
+    archivedTotal: Double,
+    currency: String
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(MaterialTheme.colorScheme.surface, shape)
+            .padding(20.dp)
+    ) {
+        Text(
+            text = "Total spent so far",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = formatMoney(total, currency),
+            style = MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Across $activeCount active" +
+                    (if (archivedCount > 0) " and $archivedCount archived" else "") +
+                    " subscriptions. Estimate: past charges use today's price.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (archivedCount > 0) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Archived history: " + formatMoney(archivedTotal, currency),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArchivedOnlyAnalytics(
+    count: Int,
+    total: Double,
+    currency: String,
+    onInclude: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp, horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(88.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                AppIcons.Archive, null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(40.dp)
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = "Only archived subscriptions",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "You have $count archived with about ${formatMoney(total, currency)} of recorded spending.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        Button(onClick = onInclude, shape = RoundedCornerShape(16.dp)) {
+            Text("Include archived", fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun ArchivedSpendRow(item: CostItem, today: LocalDate, currency: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ServiceLogo(serviceId = item.serviceId, name = item.name, size = 38.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = item.name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = item.activePeriod(today),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = formatMoney(item.totalSpent(today), currency),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = formatMoney(item.averageSpentPerMonth(today), currency) + "/mo",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroCard(
+    period: Period,
+    total: Double,
+    count: Int,
+    currency: String,
+    inactiveCount: Int,
+    pendingCount: Int,
+    archivedCount: Int = 0
+)  {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -362,15 +680,20 @@ private fun HeroCard(period: Period, total: Double, count: Int, currency: String
             color = MaterialTheme.colorScheme.onPrimaryContainer
         )
         Spacer(Modifier.height(6.dp))
+        val noun = when {
+            archivedCount > 0 -> if (count == 1) "subscription" else "subscriptions"
+            count == 1 -> "active subscription"
+            else -> "active subscriptions"
+        }
         Text(
-            text = "$count active " + (if (count == 1) "subscription" else "subscriptions") +
-                    " · about " + formatMoney(total / count, currency) + " each",
+            text = "$count $noun · about " + formatMoney(total / count, currency) + " each",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onPrimaryContainer
         )
         Spacer(Modifier.height(10.dp))
         Text(
             text = "Billing cycles are averaged, so a yearly plan is spread over 12 months." +
+                    (if (archivedCount > 0) " $archivedCount archived counted at their historical average." else "") +
                     (if (inactiveCount > 0) " $inactiveCount inactive not counted." else "") +
                     (if (pendingCount > 0) " $pendingCount waiting for details." else ""),
             style = MaterialTheme.typography.bodySmall,

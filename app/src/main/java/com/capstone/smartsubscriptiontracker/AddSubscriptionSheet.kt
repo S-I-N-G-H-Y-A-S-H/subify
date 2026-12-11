@@ -791,7 +791,8 @@ private fun DetailsForm(
                     existing?.let {
                         built.copy(
                             id = it.id, createdAt = it.createdAt, status = it.status,
-                            hidden = it.hidden, startDate = it.startDate
+                            hidden = it.hidden, archivedAt = it.archivedAt,
+                            startDate = it.startDate
                         )
                     } ?: built
                 )
