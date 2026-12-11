@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.FieldValue
 
 class SubscriptionRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
@@ -71,6 +72,33 @@ class SubscriptionRepository(
     fun setHidden(id: String, hidden: Boolean): Task<Void> =
         collection().document(id).update(
             mapOf("hidden" to hidden, "updatedAt" to Timestamp.now())
+        )
+    // Archive keeps the document (and therefore its spending history).
+    fun archive(id: String): Task<Void> = archiveMany(listOf(id))
+
+    fun archiveMany(ids: Collection<String>): Task<Void> {
+        require(ids.isNotEmpty()) { "Nothing to archive" }
+        val col = collection()
+        val batch = db.batch()
+        val now = Timestamp.now()
+        ids.forEach { id ->
+            batch.update(
+                col.document(id),
+                mapOf("archivedAt" to now, "updatedAt" to now)
+            )
+        }
+        return batch.commit()
+    }
+
+    // Restore clears the flag and rolls the renewal forward, so reminders
+    // don't fire for a date that passed while it was archived.
+    fun restore(id: String, nextRenewal: Timestamp): Task<Void> =
+        collection().document(id).update(
+            mapOf(
+                "archivedAt" to FieldValue.delete(),
+                "nextRenewalDate" to nextRenewal,
+                "updatedAt" to Timestamp.now()
+            )
         )
 }
 

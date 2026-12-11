@@ -99,6 +99,8 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.Locale
+import androidx.compose.material3.Button
+import com.capstone.smartsubscriptiontracker.data.isArchived
 
 private enum class HomeTab { HOME, ANALYTICS }
 
@@ -115,6 +117,9 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
     var editing by remember { mutableStateOf<Subscription?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var archiveTargets by remember { mutableStateOf<List<Subscription>?>(null) }
+    var showArchived by remember { mutableStateOf(false) }
+    var deleteArchivedTarget by remember { mutableStateOf<Subscription?>(null) }
     var showInterests by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     var fillTarget by remember { mutableStateOf<Subscription?>(null) }
@@ -145,12 +150,15 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
         ?: user.displayName ?: user.email ?: "Subify user"
     val photoData = profile?.photoData
 
+
     // Keep the phone's reminder schedule in step with the subscriptions and the Settings switch.
     val remindersOn = profile?.remindersEnabled
     LaunchedEffect(subs, remindersOn) {
         val list = subs ?: return@LaunchedEffect
         val on = remindersOn ?: return@LaunchedEffect
-        val items = list.filter { !it.hidden && it.status == SubscriptionStatus.ACTIVE && !it.needsDetails }.map { it.toCostItem() }
+        val items = list
+            .filter { !it.hidden && !it.isArchived && it.status == SubscriptionStatus.ACTIVE && !it.needsDetails }
+            .map { it.toCostItem() }
         ReminderScheduler.sync(context, items, ReminderPrefs.load(context).copy(enabled = on))
     }
     // Android 13+ asks the user before notifications can appear.
@@ -163,7 +171,9 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
 
     // What the list currently shows.
     val q = query.trim()
-    val shown = subs.orEmpty().filter { !it.hidden }
+    val shown = subs.orEmpty().filter { !it.hidden && !it.isArchived }
+    val archived = subs.orEmpty().filter { !it.hidden && it.isArchived }
+
     val matches = shown.filter {
         q.isEmpty() ||
                 it.serviceName.contains(q, ignoreCase = true) ||
@@ -216,6 +226,9 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                                 if (it.needsDetails) fillTarget = it else editing = it
                             }
                         },
+                        onArchive = {
+                            archiveTargets = matches.filter { it.id in selected }
+                        },
                         onDelete = { confirmDelete = true }
                     )
                     else -> HomeTopBar(
@@ -252,7 +265,9 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                         loading = subs == null,
                         loadError = loadError,
                         query = q,
-                        hasAny = shown.isNotEmpty(),
+                        hasAny = subs.orEmpty().any { !it.hidden },
+                        archivedCount = archived.size,
+                        onOpenArchived = { showArchived = true },
                         incomplete = incomplete,
                         active = active,
                         inactive = inactive,
@@ -270,7 +285,10 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                             if (sub.needsDetails) fillTarget = sub else detailsTarget = sub
                         }
                     )
-                    HomeTab.ANALYTICS -> AnalyticsScreen(subs = subs)
+                    HomeTab.ANALYTICS -> AnalyticsScreen(
+                        subs = subs,
+                        onOpenArchived = { showArchived = true }
+                    )
                 }
             }
         }
@@ -308,6 +326,91 @@ fun HomeScreen(user: FirebaseUser, onOpenProfile: () -> Unit, onOpenSettings: ()
                     onClick = { confirmDelete = false },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                 ) { Text("Cancel") }
+            }
+        )
+    }
+    // Archive: keeps the document so Analytics still has the history.
+    archiveTargets?.let { toArchive ->
+        if (toArchive.isNotEmpty()) {
+            val one = toArchive.size == 1
+            AlertDialog(
+                onDismissRequest = { archiveTargets = null },
+                title = {
+                    Text(
+                        if (one) "Archive \u201C${toArchive.first().serviceName}\u201D?"
+                        else "Archive ${toArchive.size} subscriptions?"
+                    )
+                },
+                text = {
+                    Text(
+                        if (one) "It leaves your active list, but its spending stays in Analytics. You can restore it anytime."
+                        else "They leave your active list, but their spending stays in Analytics. You can restore them anytime."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            repo.archiveMany(toArchive.map { it.id })
+                                .addOnFailureListener { toast(context, "Could not archive") }
+                            toast(
+                                context,
+                                if (one) "Archived ${toArchive.first().serviceName}"
+                                else "${toArchive.size} archived"
+                            )
+                            selectedIds = emptySet()
+                            archiveTargets = null
+                        }
+                    ) { Text("Archive", fontWeight = FontWeight.SemiBold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { archiveTargets = null }) { Text("Cancel") }
+                }
+            )
+        }
+    }
+
+    // Archived list: restore or delete permanently.
+    if (showArchived) {
+        ArchivedSubscriptionsSheet(
+            archived = archived,
+            onDismiss = { showArchived = false },
+            onRestore = { sub ->
+                val next = defaultRenewalFor(sub.billingCycle, sub.customInterval, sub.customUnit)
+                val nextTs = Timestamp(
+                    Date.from(next.atStartOfDay(ZoneId.systemDefault()).toInstant())
+                )
+                repo.restore(sub.id, nextTs)
+                    .addOnFailureListener { toast(context, "Could not restore") }
+                toast(context, "${sub.serviceName} restored")
+            },
+            onDelete = { sub ->
+                showArchived = false
+                deleteArchivedTarget = sub
+            }
+        )
+    }
+
+    // Permanent delete from the archive. Still available, still final.
+    deleteArchivedTarget?.let { sub ->
+        AlertDialog(
+            onDismissRequest = { deleteArchivedTarget = null },
+            title = { Text("Delete \u201C${sub.serviceName}\u201D permanently?") },
+            text = { Text("Its spending history will be removed from Analytics too. This can't be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        repo.deleteMany(listOf(sub.id))
+                            .addOnFailureListener { toast(context, "Could not delete") }
+                        toast(context, "${sub.serviceName} deleted")
+                        deleteArchivedTarget = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text("Delete", fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteArchivedTarget = null }) { Text("Cancel") }
             }
         )
     }
@@ -579,6 +682,7 @@ private fun SelectionTopBar(
     onClose: () -> Unit,
     onToggleAll: () -> Unit,
     onEdit: () -> Unit,
+    onArchive: () -> Unit,
     onDelete: () -> Unit
 ) {
     Row(
@@ -607,6 +711,12 @@ private fun SelectionTopBar(
             IconButton(onClick = onEdit) {
                 Icon(AppIcons.Edit, "Edit subscription", modifier = Modifier.size(22.dp))
             }
+        }
+        IconButton(onClick = onArchive) {
+            Icon(
+                AppIcons.Archive, "Archive",
+                modifier = Modifier.size(22.dp)
+            )
         }
         IconButton(onClick = onDelete) {
             Icon(
@@ -886,6 +996,7 @@ private fun HomeContent(
     loadError: Boolean,
     query: String,
     hasAny: Boolean,
+    archivedCount: Int,
     incomplete: List<Subscription>,
     active: List<Subscription>,
     inactive: List<Subscription>,
@@ -893,7 +1004,8 @@ private fun HomeContent(
     selectionMode: Boolean,
     onCardClick: (String) -> Unit,
     onCardLongClick: (String) -> Unit,
-    onOpen: (Subscription) -> Unit
+    onOpen: (Subscription) -> Unit,
+    onOpenArchived: () -> Unit
 ) {
     if (loadError) {
         EmptyState(
@@ -916,11 +1028,17 @@ private fun HomeContent(
             title = "No subscriptions yet",
             message = "Tap the + button below to add the first subscription you want to track."
         )
-        incomplete.isEmpty() && active.isEmpty() && inactive.isEmpty() -> EmptyState(
-            icon = AppIcons.Search,
-            title = "No matches",
-            message = "Nothing in your list matches \u201C$query\u201D."
-        )
+        incomplete.isEmpty() && active.isEmpty() && inactive.isEmpty() -> {
+            if (archivedCount > 0 && query.isBlank()) {
+                ArchivedOnlyState(count = archivedCount, onOpenArchived = onOpenArchived)
+            } else {
+                EmptyState(
+                    icon = AppIcons.Search,
+                    title = "No matches",
+                    message = "Nothing in your list matches \u201C$query\u201D."
+                )
+            }
+        }
         else -> {
             // Section titles only help when there is more than one section.
             val showHeaders = listOf(incomplete, active, inactive).count { it.isNotEmpty() } > 1
@@ -946,6 +1064,11 @@ private fun HomeContent(
                         item(key = "header-inactive") { SectionLabel("Inactive \u00B7 ${inactive.size}") }
                     }
                     subscriptionItems(inactive, true, selected, selectionMode, onCardClick, onCardLongClick, onOpen)
+                }
+                if (archivedCount > 0) {
+                    item(key = "archived-entry") {
+                        ArchivedRow(count = archivedCount, onClick = onOpenArchived)
+                    }
                 }
             }
         }
@@ -1147,6 +1270,99 @@ private fun EmptyState(icon: ImageVector, title: String, message: String) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun ArchivedOnlyState(count: Int, onOpenArchived: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(88.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                AppIcons.Archive, null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(40.dp)
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = "Nothing active right now",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (count == 1) {
+                "You have 1 archived subscription. Its spending history is kept in Analytics."
+            } else {
+                "You have $count archived subscriptions. Their spending history is kept in Analytics."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        Button(onClick = onOpenArchived, shape = RoundedCornerShape(16.dp)) {
+            Text("View archived", fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun ArchivedRow(count: Int, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(MaterialTheme.colorScheme.surface, shape)
+            .clip(shape)
+            .clickable(role = Role.Button, onClickLabel = "Open archived subscriptions") { onClick() }
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                AppIcons.Archive, null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "Archived",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = if (count == 1) "1 subscription kept for history"
+                else "$count subscriptions kept for history",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Icon(
+            AppIcons.Chevron, null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
         )
     }
 }

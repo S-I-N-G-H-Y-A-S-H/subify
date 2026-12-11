@@ -9,6 +9,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import java.time.temporal.ChronoUnit
 
 /*
  * All the spending maths for the Analytics page lives here as plain functions,
@@ -34,7 +35,9 @@ data class CostItem(
     val cycle: BillingCycle,
     val interval: Int,
     val unit: IntervalUnit,
-    val nextRenewal: LocalDate
+    val nextRenewal: LocalDate,
+    val start: LocalDate = nextRenewal,      // day tracking began
+    val archivedOn: LocalDate? = null       // last day it counted
 )
 
 fun Subscription.toCostItem(zone: ZoneId = ZoneId.systemDefault()): CostItem = CostItem(
@@ -47,9 +50,10 @@ fun Subscription.toCostItem(zone: ZoneId = ZoneId.systemDefault()): CostItem = C
     cycle = billingCycle,
     interval = customInterval ?: 1,
     unit = customUnit ?: IntervalUnit.MONTH,
-    nextRenewal = nextRenewalDate.toDate().toInstant().atZone(zone).toLocalDate()
+    nextRenewal = nextRenewalDate.toDate().toInstant().atZone(zone).toLocalDate(),
+    start = startDate.toDate().toInstant().atZone(zone).toLocalDate(),
+    archivedOn = archivedAt?.let { it.toDate().toInstant().atZone(zone).toLocalDate() }
 )
-
 enum class Period(val label: String, val months: Int) {
     MONTH("Month", 1),
     QUARTER("Quarter", 3),
@@ -74,24 +78,75 @@ fun CostItem.monthlyCost(): Double {
 
 fun CostItem.costFor(period: Period): Double = monthlyCost() * period.months
 
-/** The k-th renewal date, counted from the saved next renewal (k = 0 is that date). */
-private fun CostItem.renewalNumber(k: Long): LocalDate {
-    val base = nextRenewal
-    return when (cycle) {
-        BillingCycle.MONTHLY -> base.plusMonths(k)
-        BillingCycle.QUARTERLY -> base.plusMonths(3 * k)
-        BillingCycle.YEARLY -> base.plusYears(k)
-        BillingCycle.CUSTOM -> {
-            val steps = interval.coerceAtLeast(1) * k
-            when (unit) {
-                IntervalUnit.DAY -> base.plusDays(steps)
-                IntervalUnit.WEEK -> base.plusWeeks(steps)
-                IntervalUnit.MONTH -> base.plusMonths(steps)
-                IntervalUnit.YEAR -> base.plusYears(steps)
-            }
+/** Moves [from] forward by [steps] billing cycles. */
+private fun CostItem.shift(from: LocalDate, steps: Long): LocalDate = when (cycle) {
+    BillingCycle.MONTHLY -> from.plusMonths(steps)
+    BillingCycle.QUARTERLY -> from.plusMonths(3 * steps)
+    BillingCycle.YEARLY -> from.plusYears(steps)
+    BillingCycle.CUSTOM -> {
+        val n = interval.coerceAtLeast(1) * steps
+        when (unit) {
+            IntervalUnit.DAY -> from.plusDays(n)
+            IntervalUnit.WEEK -> from.plusWeeks(n)
+            IntervalUnit.MONTH -> from.plusMonths(n)
+            IntervalUnit.YEAR -> from.plusYears(n)
         }
     }
 }
+
+/** Payment dates on or after [from] and before [to], one per billing cycle, counted from start. */
+fun CostItem.chargesBetween(from: LocalDate, to: LocalDate): List<LocalDate> {
+    val out = mutableListOf<LocalDate>()
+    var date = start
+    var guard = 0
+    while (date < to && guard++ < 5000) {
+        if (!date.isBefore(from)) out += date
+        date = shift(date, 1)
+    }
+    return out
+}
+
+/** First day this subscription is no longer paid for. */
+fun CostItem.endExclusive(today: LocalDate): LocalDate = (archivedOn ?: today).plusDays(1)
+
+/** Estimated total paid: one charge per billing cycle while it was alive. */
+fun CostItem.totalSpent(today: LocalDate): Double {
+    if (price <= 0.0 || endExclusive(today).isBefore(start)) return 0.0
+    return chargesBetween(start, endExclusive(today)).size * price
+}
+
+/** How long this subscription has been (or was) running. */
+fun CostItem.activeMonths(today: LocalDate): Double {
+    val end = archivedOn ?: today
+    val days = ChronoUnit.DAYS.between(start, end).coerceAtLeast(0)
+    return days / DAYS_PER_MONTH
+}
+
+fun CostItem.averageSpentPerMonth(today: LocalDate): Double {
+    val months = activeMonths(today)
+    return if (months < 1.0) totalSpent(today) else totalSpent(today) / months
+}
+
+/**
+ * What this subscription contributes to a per-[period] figure.
+ * Active subs use their current price. Archived subs use their historical
+ * average per month, so a ₹3,999 one-month trial doesn't look like a bill
+ * you still pay.
+ */
+fun CostItem.scopedCostFor(period: Period, today: LocalDate): Double =
+    if (archivedOn != null) averageSpentPerMonth(today) * period.months
+    else costFor(period)
+
+/** e.g. "Jan 2024 – Mar 2025" */
+fun CostItem.activePeriod(today: LocalDate): String {
+    val fmt = DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())
+    val end = archivedOn ?: today
+    return start.format(fmt) + " – " + end.format(fmt)
+}
+
+/** The k-th renewal date, counted from the saved next renewal (k = 0 is that date). */
+/** The k-th renewal date, counted from the saved next renewal (k = 0 is that date). */
+private fun CostItem.renewalNumber(k: Long): LocalDate = shift(nextRenewal, k)
 
 /** Renewal dates d with from <= d < to. Dates before the saved renewal are never invented. */
 fun CostItem.renewalsBetween(from: LocalDate, to: LocalDate): List<LocalDate> {
@@ -132,18 +187,44 @@ fun projectedBuckets(items: List<CostItem>, period: Period, today: LocalDate): L
     }
 }
 
+/**
+ * Estimated payments per month for the [months] months ending with the current one.
+ * Archived subscriptions stop at their archive date; nothing after today is counted.
+ */
+fun historyBuckets(items: List<CostItem>, months: Int, today: LocalDate): List<Bucket> {
+    val first = today.withDayOfMonth(1).minusMonths((months - 1).toLong())
+    val fmt = DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
+    return List(months) { i ->
+        val start = first.plusMonths(i.toLong())
+        val end = start.plusMonths(1)
+        val total = items.sumOf { item ->
+            val cutoff = minOf(end, item.endExclusive(today))
+            item.chargesBetween(start, cutoff).size * item.price
+        }
+        Bucket(start.format(fmt), start, end, total)
+    }
+}
+
 data class Slice(val name: String, val amount: Double, val count: Int)
 
 /** Spending per category for the chosen period, biggest first. */
-fun categoryBreakdown(items: List<CostItem>, period: Period): List<Slice> =
+/** Spending per category using a custom cost function, biggest first. */
+fun categoryBreakdown(items: List<CostItem>, amount: (CostItem) -> Double): List<Slice> =
     items.groupBy { it.category }
-        .map { (name, list) -> Slice(name, list.sumOf { it.costFor(period) }, list.size) }
+        .map { (name, list) -> Slice(name, list.sumOf(amount), list.size) }
         .sortedByDescending { it.amount }
+
+/** Spending per category for the chosen period, biggest first. */
+fun categoryBreakdown(items: List<CostItem>, period: Period): List<Slice> =
+    categoryBreakdown(items) { it.costFor(period) }
+
+/** Subscriptions ordered by a custom cost function. */
+fun topSpenders(items: List<CostItem>, amount: (CostItem) -> Double): List<CostItem> =
+    items.sortedByDescending(amount)
 
 /** Subscriptions ordered by what they cost for the chosen period. */
 fun topSpenders(items: List<CostItem>, period: Period): List<CostItem> =
-    items.sortedByDescending { it.costFor(period) }
-
+    topSpenders(items) { it.costFor(period) }
 data class Upcoming(val item: CostItem, val date: LocalDate)
 
 /** Renewals falling on today or in the next [days] days, soonest first. */

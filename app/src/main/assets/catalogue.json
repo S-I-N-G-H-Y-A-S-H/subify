@@ -1,0 +1,840 @@
+{
+  "version": 1,
+  "categories": [
+    {
+      "id": "entertainment",
+      "name": "Entertainment"
+    },
+    {
+      "id": "music",
+      "name": "Music & Audio"
+    },
+    {
+      "id": "gaming",
+      "name": "Gaming"
+    },
+    {
+      "id": "shopping",
+      "name": "Shopping"
+    },
+    {
+      "id": "food",
+      "name": "Food & Delivery"
+    },
+    {
+      "id": "productivity",
+      "name": "Productivity"
+    },
+    {
+      "id": "social",
+      "name": "Social & Career"
+    },
+    {
+      "id": "cloud",
+      "name": "Cloud & Storage"
+    },
+    {
+      "id": "education",
+      "name": "Education"
+    },
+    {
+      "id": "news",
+      "name": "News & Reading"
+    },
+    {
+      "id": "health",
+      "name": "Health & Fitness"
+    },
+    {
+      "id": "security",
+      "name": "Security & Utilities"
+    },
+    {
+      "id": "ai",
+      "name": "AI Tools"
+    },
+    {
+      "id": "tv-internet",
+      "name": "TV & Internet"
+    }
+  ],
+  "services": [
+    {
+      "id": "netflix",
+      "name": "Netflix",
+      "category": "entertainment",
+      "domain": "netflix.com",
+      "description": "Movies, series and originals"
+    },
+    {
+      "id": "prime-video",
+      "name": "Prime Video",
+      "category": "entertainment",
+      "domain": "primevideo.com",
+      "description": "Movies and shows from Amazon"
+    },
+    {
+      "id": "jiohotstar",
+      "name": "JioHotstar",
+      "category": "entertainment",
+      "domain": "hotstar.com",
+      "description": "Movies, shows and live cricket"
+    },
+    {
+      "id": "youtube-premium",
+      "name": "YouTube Premium",
+      "category": "entertainment",
+      "domain": "youtube.com",
+      "description": "Ad-free YouTube and Music"
+    },
+    {
+      "id": "sonyliv",
+      "name": "SonyLIV",
+      "category": "entertainment",
+      "domain": "sonyliv.com",
+      "description": "TV shows, sports and originals"
+    },
+    {
+      "id": "zee5",
+      "name": "ZEE5",
+      "category": "entertainment",
+      "domain": "zee5.com",
+      "description": "Hindi and regional shows"
+    },
+    {
+      "id": "apple-tv-plus",
+      "name": "Apple TV+",
+      "category": "entertainment",
+      "domain": "tv.apple.com",
+      "description": "Apple Originals"
+    },
+    {
+      "id": "disney-plus",
+      "name": "Disney+",
+      "category": "entertainment",
+      "domain": "disneyplus.com",
+      "description": "Disney, Marvel and Star Wars"
+    },
+    {
+      "id": "hbo-max",
+      "name": "HBO Max",
+      "category": "entertainment",
+      "domain": "hbomax.com",
+      "description": "HBO series and movies"
+    },
+    {
+      "id": "crunchyroll",
+      "name": "Crunchyroll",
+      "category": "entertainment",
+      "domain": "crunchyroll.com",
+      "description": "Anime streaming"
+    },
+    {
+      "id": "sun-nxt",
+      "name": "Sun NXT",
+      "category": "entertainment",
+      "domain": "sunnxt.com",
+      "description": "South Indian movies and shows"
+    },
+    {
+      "id": "aha",
+      "name": "Aha",
+      "category": "entertainment",
+      "domain": "aha.video",
+      "description": "Telugu and Tamil streaming"
+    },
+    {
+      "id": "lionsgate-play",
+      "name": "Lionsgate Play",
+      "category": "entertainment",
+      "domain": "lionsgateplay.com",
+      "description": "Hollywood movies and series"
+    },
+    {
+      "id": "mubi",
+      "name": "MUBI",
+      "category": "entertainment",
+      "domain": "mubi.com",
+      "description": "Curated art-house cinema"
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "category": "music",
+      "domain": "spotify.com",
+      "description": "Music and podcasts"
+    },
+    {
+      "id": "youtube-music",
+      "name": "YouTube Music",
+      "category": "music",
+      "domain": "music.youtube.com",
+      "description": "Songs and music videos"
+    },
+    {
+      "id": "apple-music",
+      "name": "Apple Music",
+      "category": "music",
+      "domain": "music.apple.com",
+      "description": "Songs, playlists and radio"
+    },
+    {
+      "id": "jiosaavn",
+      "name": "JioSaavn",
+      "category": "music",
+      "domain": "jiosaavn.com",
+      "description": "Hindi and regional music"
+    },
+    {
+      "id": "amazon-music",
+      "name": "Amazon Music",
+      "category": "music",
+      "domain": "music.amazon.in",
+      "description": "Music with Prime or on its own"
+    },
+    {
+      "id": "gaana",
+      "name": "Gaana",
+      "category": "music",
+      "domain": "gaana.com",
+      "description": "Indian music streaming"
+    },
+    {
+      "id": "audible",
+      "name": "Audible",
+      "category": "music",
+      "domain": "audible.in",
+      "description": "Audiobooks and podcasts"
+    },
+    {
+      "id": "pocket-fm",
+      "name": "Pocket FM",
+      "category": "music",
+      "domain": "pocketfm.com",
+      "description": "Audio series and stories"
+    },
+    {
+      "id": "kuku-fm",
+      "name": "Kuku FM",
+      "category": "music",
+      "domain": "kukufm.com",
+      "description": "Audiobooks and audio shows"
+    },
+    {
+      "id": "xbox-game-pass",
+      "name": "Xbox Game Pass",
+      "category": "gaming",
+      "domain": "xbox.com",
+      "description": "Game library for Xbox and PC"
+    },
+    {
+      "id": "playstation-plus",
+      "name": "PlayStation Plus",
+      "category": "gaming",
+      "domain": "playstation.com",
+      "description": "Online play and game catalogue"
+    },
+    {
+      "id": "nintendo-switch-online",
+      "name": "Nintendo Switch Online",
+      "category": "gaming",
+      "domain": "nintendo.com",
+      "description": "Online play and classic games"
+    },
+    {
+      "id": "discord-nitro",
+      "name": "Discord Nitro",
+      "category": "gaming",
+      "domain": "discord.com",
+      "description": "Extra perks on Discord"
+    },
+    {
+      "id": "roblox-premium",
+      "name": "Roblox Premium",
+      "category": "gaming",
+      "domain": "roblox.com",
+      "description": "Monthly Robux and perks"
+    },
+    {
+      "id": "ea-play",
+      "name": "EA Play",
+      "category": "gaming",
+      "domain": "ea.com",
+      "description": "EA games library"
+    },
+    {
+      "id": "apple-arcade",
+      "name": "Apple Arcade",
+      "category": "gaming",
+      "domain": "apple.com",
+      "description": "Ad-free games on Apple devices"
+    },
+    {
+      "id": "geforce-now",
+      "name": "GeForce NOW",
+      "category": "gaming",
+      "domain": "nvidia.com",
+      "description": "Cloud gaming"
+    },
+    {
+      "id": "amazon-prime",
+      "name": "Amazon Prime",
+      "category": "shopping",
+      "domain": "amazon.in",
+      "description": "Delivery, video and music"
+    },
+    {
+      "id": "flipkart-vip",
+      "name": "Flipkart VIP",
+      "category": "shopping",
+      "domain": "flipkart.com",
+      "description": "Faster delivery and rewards"
+    },
+    {
+      "id": "bigbasket-bbstar",
+      "name": "BigBasket bbstar",
+      "category": "shopping",
+      "domain": "bigbasket.com",
+      "description": "Grocery delivery membership"
+    },
+    {
+      "id": "walmart-plus",
+      "name": "Walmart+",
+      "category": "shopping",
+      "domain": "walmart.com",
+      "description": "Free delivery and fuel savings"
+    },
+    {
+      "id": "costco-membership",
+      "name": "Costco Membership",
+      "category": "shopping",
+      "domain": "costco.com",
+      "description": "Warehouse club membership"
+    },
+    {
+      "id": "swiggy-one",
+      "name": "Swiggy One",
+      "category": "food",
+      "domain": "swiggy.com",
+      "description": "Free delivery and offers"
+    },
+    {
+      "id": "zomato-gold",
+      "name": "Zomato Gold",
+      "category": "food",
+      "domain": "zomato.com",
+      "description": "Free delivery and dining offers"
+    },
+    {
+      "id": "zepto-pass",
+      "name": "Zepto Pass",
+      "category": "food",
+      "domain": "zeptonow.com",
+      "description": "Free delivery on quick orders"
+    },
+    {
+      "id": "uber-one",
+      "name": "Uber One",
+      "category": "food",
+      "domain": "uber.com",
+      "description": "Savings on rides and delivery"
+    },
+    {
+      "id": "doordash-dashpass",
+      "name": "DoorDash DashPass",
+      "category": "food",
+      "domain": "doordash.com",
+      "description": "Free delivery and lower fees"
+    },
+    {
+      "id": "microsoft-365",
+      "name": "Microsoft 365",
+      "category": "productivity",
+      "domain": "microsoft.com",
+      "description": "Word, Excel and OneDrive"
+    },
+    {
+      "id": "canva",
+      "name": "Canva",
+      "category": "productivity",
+      "domain": "canva.com",
+      "description": "Design and presentations"
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "category": "productivity",
+      "domain": "notion.so",
+      "description": "Notes, docs and projects"
+    },
+    {
+      "id": "adobe-creative-cloud",
+      "name": "Adobe Creative Cloud",
+      "category": "productivity",
+      "domain": "adobe.com",
+      "description": "Photoshop, Premiere and more"
+    },
+    {
+      "id": "grammarly",
+      "name": "Grammarly",
+      "category": "productivity",
+      "domain": "grammarly.com",
+      "description": "Writing assistant"
+    },
+    {
+      "id": "zoom",
+      "name": "Zoom",
+      "category": "productivity",
+      "domain": "zoom.us",
+      "description": "Video meetings"
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "category": "productivity",
+      "domain": "slack.com",
+      "description": "Team messaging"
+    },
+    {
+      "id": "evernote",
+      "name": "Evernote",
+      "category": "productivity",
+      "domain": "evernote.com",
+      "description": "Note taking and organising"
+    },
+    {
+      "id": "todoist",
+      "name": "Todoist",
+      "category": "productivity",
+      "domain": "todoist.com",
+      "description": "To-do lists and tasks"
+    },
+    {
+      "id": "trello",
+      "name": "Trello",
+      "category": "productivity",
+      "domain": "trello.com",
+      "description": "Boards and task tracking"
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "category": "productivity",
+      "domain": "figma.com",
+      "description": "Interface design"
+    },
+    {
+      "id": "asana",
+      "name": "Asana",
+      "category": "productivity",
+      "domain": "asana.com",
+      "description": "Team project management"
+    },
+    {
+      "id": "linkedin-premium",
+      "name": "LinkedIn Premium",
+      "category": "social",
+      "domain": "linkedin.com",
+      "description": "Career and networking tools"
+    },
+    {
+      "id": "tinder",
+      "name": "Tinder",
+      "category": "social",
+      "domain": "tinder.com",
+      "description": "Dating with premium features"
+    },
+    {
+      "id": "bumble",
+      "name": "Bumble",
+      "category": "social",
+      "domain": "bumble.com",
+      "description": "Dating with premium features"
+    },
+    {
+      "id": "snapchat-plus",
+      "name": "Snapchat+",
+      "category": "social",
+      "domain": "snapchat.com",
+      "description": "Extra Snapchat features"
+    },
+    {
+      "id": "x-premium",
+      "name": "X Premium",
+      "category": "social",
+      "domain": "x.com",
+      "description": "Verification and extra X features"
+    },
+    {
+      "id": "telegram-premium",
+      "name": "Telegram Premium",
+      "category": "social",
+      "domain": "telegram.org",
+      "description": "Extra Telegram features"
+    },
+    {
+      "id": "google-one",
+      "name": "Google One",
+      "category": "cloud",
+      "domain": "one.google.com",
+      "description": "Google cloud storage"
+    },
+    {
+      "id": "icloud-plus",
+      "name": "iCloud+",
+      "category": "cloud",
+      "domain": "icloud.com",
+      "description": "Apple cloud storage"
+    },
+    {
+      "id": "dropbox",
+      "name": "Dropbox",
+      "category": "cloud",
+      "domain": "dropbox.com",
+      "description": "File storage and sharing"
+    },
+    {
+      "id": "onedrive",
+      "name": "OneDrive",
+      "category": "cloud",
+      "domain": "onedrive.live.com",
+      "description": "Microsoft cloud storage"
+    },
+    {
+      "id": "proton-drive",
+      "name": "Proton Drive",
+      "category": "cloud",
+      "domain": "proton.me",
+      "description": "Encrypted cloud storage"
+    },
+    {
+      "id": "pcloud",
+      "name": "pCloud",
+      "category": "cloud",
+      "domain": "pcloud.com",
+      "description": "Secure cloud storage"
+    },
+    {
+      "id": "mega",
+      "name": "MEGA",
+      "category": "cloud",
+      "domain": "mega.io",
+      "description": "Encrypted cloud storage"
+    },
+    {
+      "id": "duolingo",
+      "name": "Duolingo",
+      "category": "education",
+      "domain": "duolingo.com",
+      "description": "Language learning"
+    },
+    {
+      "id": "coursera-plus",
+      "name": "Coursera Plus",
+      "category": "education",
+      "domain": "coursera.org",
+      "description": "Online courses and degrees"
+    },
+    {
+      "id": "udemy",
+      "name": "Udemy",
+      "category": "education",
+      "domain": "udemy.com",
+      "description": "Video courses"
+    },
+    {
+      "id": "unacademy",
+      "name": "Unacademy",
+      "category": "education",
+      "domain": "unacademy.com",
+      "description": "Exam preparation"
+    },
+    {
+      "id": "physics-wallah",
+      "name": "Physics Wallah",
+      "category": "education",
+      "domain": "pw.live",
+      "description": "Exam preparation courses"
+    },
+    {
+      "id": "linkedin-learning",
+      "name": "LinkedIn Learning",
+      "category": "education",
+      "domain": "linkedin.com",
+      "description": "Professional courses"
+    },
+    {
+      "id": "skillshare",
+      "name": "Skillshare",
+      "category": "education",
+      "domain": "skillshare.com",
+      "description": "Creative classes"
+    },
+    {
+      "id": "masterclass",
+      "name": "MasterClass",
+      "category": "education",
+      "domain": "masterclass.com",
+      "description": "Classes from experts"
+    },
+    {
+      "id": "brilliant",
+      "name": "Brilliant",
+      "category": "education",
+      "domain": "brilliant.org",
+      "description": "Interactive maths and science"
+    },
+    {
+      "id": "codecademy",
+      "name": "Codecademy",
+      "category": "education",
+      "domain": "codecademy.com",
+      "description": "Learn to code"
+    },
+    {
+      "id": "the-hindu",
+      "name": "The Hindu",
+      "category": "news",
+      "domain": "thehindu.com",
+      "description": "News and e-paper"
+    },
+    {
+      "id": "economic-times-prime",
+      "name": "Economic Times Prime",
+      "category": "news",
+      "domain": "economictimes.indiatimes.com",
+      "description": "Business news and analysis"
+    },
+    {
+      "id": "mint",
+      "name": "Mint",
+      "category": "news",
+      "domain": "livemint.com",
+      "description": "Business and markets news"
+    },
+    {
+      "id": "kindle-unlimited",
+      "name": "Kindle Unlimited",
+      "category": "news",
+      "domain": "amazon.in",
+      "description": "Ebooks and audiobooks"
+    },
+    {
+      "id": "the-new-york-times",
+      "name": "The New York Times",
+      "category": "news",
+      "domain": "nytimes.com",
+      "description": "News, games and cooking"
+    },
+    {
+      "id": "the-economist",
+      "name": "The Economist",
+      "category": "news",
+      "domain": "economist.com",
+      "description": "Weekly analysis"
+    },
+    {
+      "id": "medium",
+      "name": "Medium",
+      "category": "news",
+      "domain": "medium.com",
+      "description": "Articles and stories"
+    },
+    {
+      "id": "cult-fit",
+      "name": "Cult.fit",
+      "category": "health",
+      "domain": "cult.fit",
+      "description": "Fitness classes and gyms"
+    },
+    {
+      "id": "healthifyme",
+      "name": "HealthifyMe",
+      "category": "health",
+      "domain": "healthifyme.com",
+      "description": "Diet and fitness coaching"
+    },
+    {
+      "id": "calm",
+      "name": "Calm",
+      "category": "health",
+      "domain": "calm.com",
+      "description": "Meditation and sleep"
+    },
+    {
+      "id": "headspace",
+      "name": "Headspace",
+      "category": "health",
+      "domain": "headspace.com",
+      "description": "Meditation and mindfulness"
+    },
+    {
+      "id": "strava",
+      "name": "Strava",
+      "category": "health",
+      "domain": "strava.com",
+      "description": "Running and cycling tracking"
+    },
+    {
+      "id": "myfitnesspal",
+      "name": "MyFitnessPal",
+      "category": "health",
+      "domain": "myfitnesspal.com",
+      "description": "Calorie and diet tracking"
+    },
+    {
+      "id": "fitbit-premium",
+      "name": "Fitbit Premium",
+      "category": "health",
+      "domain": "fitbit.com",
+      "description": "Health insights"
+    },
+    {
+      "id": "apple-fitness-plus",
+      "name": "Apple Fitness+",
+      "category": "health",
+      "domain": "apple.com",
+      "description": "Guided workouts"
+    },
+    {
+      "id": "nordvpn",
+      "name": "NordVPN",
+      "category": "security",
+      "domain": "nordvpn.com",
+      "description": "VPN"
+    },
+    {
+      "id": "expressvpn",
+      "name": "ExpressVPN",
+      "category": "security",
+      "domain": "expressvpn.com",
+      "description": "VPN"
+    },
+    {
+      "id": "surfshark",
+      "name": "Surfshark",
+      "category": "security",
+      "domain": "surfshark.com",
+      "description": "VPN"
+    },
+    {
+      "id": "truecaller",
+      "name": "Truecaller",
+      "category": "security",
+      "domain": "truecaller.com",
+      "description": "Caller ID and spam blocking"
+    },
+    {
+      "id": "norton",
+      "name": "Norton",
+      "category": "security",
+      "domain": "norton.com",
+      "description": "Antivirus and device security"
+    },
+    {
+      "id": "mcafee",
+      "name": "McAfee",
+      "category": "security",
+      "domain": "mcafee.com",
+      "description": "Antivirus and device security"
+    },
+    {
+      "id": "1password",
+      "name": "1Password",
+      "category": "security",
+      "domain": "1password.com",
+      "description": "Password manager"
+    },
+    {
+      "id": "bitwarden",
+      "name": "Bitwarden",
+      "category": "security",
+      "domain": "bitwarden.com",
+      "description": "Password manager"
+    },
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "category": "ai",
+      "domain": "chatgpt.com",
+      "description": "AI assistant from OpenAI"
+    },
+    {
+      "id": "claude",
+      "name": "Claude",
+      "category": "ai",
+      "domain": "claude.ai",
+      "description": "AI assistant from Anthropic"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini",
+      "category": "ai",
+      "domain": "gemini.google.com",
+      "description": "Google's AI assistant"
+    },
+    {
+      "id": "perplexity",
+      "name": "Perplexity",
+      "category": "ai",
+      "domain": "perplexity.ai",
+      "description": "AI-powered search"
+    },
+    {
+      "id": "microsoft-copilot",
+      "name": "Microsoft Copilot",
+      "category": "ai",
+      "domain": "copilot.microsoft.com",
+      "description": "Microsoft's AI assistant"
+    },
+    {
+      "id": "github-copilot",
+      "name": "GitHub Copilot",
+      "category": "ai",
+      "domain": "github.com",
+      "description": "AI coding assistant"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "category": "ai",
+      "domain": "cursor.com",
+      "description": "AI code editor"
+    },
+    {
+      "id": "midjourney",
+      "name": "Midjourney",
+      "category": "ai",
+      "domain": "midjourney.com",
+      "description": "AI image generation"
+    },
+    {
+      "id": "tata-play",
+      "name": "Tata Play",
+      "category": "tv-internet",
+      "domain": "tataplay.com",
+      "description": "DTH and streaming"
+    },
+    {
+      "id": "jiofiber",
+      "name": "JioFiber",
+      "category": "tv-internet",
+      "domain": "jio.com",
+      "description": "Home broadband"
+    },
+    {
+      "id": "airtel-xstream-fiber",
+      "name": "Airtel Xstream Fiber",
+      "category": "tv-internet",
+      "domain": "airtel.in",
+      "description": "Home broadband"
+    },
+    {
+      "id": "act-fibernet",
+      "name": "ACT Fibernet",
+      "category": "tv-internet",
+      "domain": "actcorp.in",
+      "description": "Home broadband"
+    }
+  ]
+}

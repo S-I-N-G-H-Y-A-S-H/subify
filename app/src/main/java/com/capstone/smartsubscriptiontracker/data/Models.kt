@@ -22,6 +22,7 @@ data class Subscription(
     val nextRenewalDate: Timestamp = Timestamp.now(),
     val status: SubscriptionStatus = SubscriptionStatus.ACTIVE,
     val hidden: Boolean = false,
+    val archivedAt: Timestamp? = null,
     val createdAt: Timestamp = Timestamp.now(),
     val updatedAt: Timestamp = Timestamp.now()
 )
@@ -39,3 +40,6 @@ data class UserProfile(
     val createdAt: Timestamp = Timestamp.now()
 
 )
+
+/** True when the user cancelled this subscription but kept it for their history. */
+val Subscription.isArchived: Boolean get() = archivedAt != null

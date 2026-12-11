@@ -16,13 +16,15 @@ class SpendingMathTest {
         unit: IntervalUnit = IntervalUnit.MONTH,
         renewal: LocalDate = LocalDate.of(2026, 11, 20),
         category: String = "Entertainment",
-        name: String = "Test"
+        name: String = "Test",
+        start: LocalDate = renewal,
+        archivedOn: LocalDate? = null
     ) = CostItem(
         id = name, name = name, serviceId = "", category = category,
         price = price, currency = "INR", cycle = cycle,
-        interval = interval, unit = unit, nextRenewal = renewal
+        interval = interval, unit = unit, nextRenewal = renewal,
+        start = start, archivedOn = archivedOn
     )
-
     // ---- monthly cost for every billing cycle ----
 
     @Test fun monthly_isThePrice() =
@@ -156,5 +158,77 @@ class SpendingMathTest {
         assertEquals("₹2k", formatCompact(2000.0, "INR"))
         assertEquals("₹1.5L", formatCompact(150000.0, "INR"))
         assertEquals("$9", formatCompact(9.5, "USD"))
+    }
+
+    // ---- lifetime spend / history ----
+
+    @Test fun activeMonthly_countsChargesFromStartUntilToday() {
+        val today = LocalDate.of(2026, 4, 4)
+        val i = item(100.0, renewal = LocalDate.of(2026, 1, 5), start = LocalDate.of(2026, 1, 5))
+        // Jan 5, Feb 5, Mar 5 — Apr 5 has not happened yet
+        assertEquals(300.0, i.totalSpent(today), 0.001)
+    }
+
+    @Test fun chargeOnToday_counts() {
+        val today = LocalDate.of(2026, 4, 5)
+        val i = item(100.0, renewal = LocalDate.of(2026, 1, 5), start = LocalDate.of(2026, 1, 5))
+        assertEquals(400.0, i.totalSpent(today), 0.001)
+    }
+
+    @Test fun archived_stopsAtArchiveDate() {
+        val today = LocalDate.of(2026, 6, 1)
+        val i = item(
+            100.0, renewal = LocalDate.of(2026, 1, 5),
+            start = LocalDate.of(2026, 1, 5), archivedOn = LocalDate.of(2026, 3, 20)
+        )
+        // Jan 5, Feb 5, Mar 5 — nothing in April or May
+        assertEquals(300.0, i.totalSpent(today), 0.001)
+    }
+
+    @Test fun yearly_countsOneChargePerYear() {
+        val today = LocalDate.of(2025, 12, 1)
+        val i = item(
+            1200.0, BillingCycle.YEARLY,
+            renewal = LocalDate.of(2024, 1, 5), start = LocalDate.of(2024, 1, 5)
+        )
+        assertEquals(2400.0, i.totalSpent(today), 0.001)
+    }
+
+    @Test fun archivedBeforeStart_spendsNothing() {
+        val i = item(
+            100.0, renewal = LocalDate.of(2026, 1, 5),
+            start = LocalDate.of(2026, 1, 5), archivedOn = LocalDate.of(2025, 12, 1)
+        )
+        assertEquals(0.0, i.totalSpent(LocalDate.of(2026, 6, 1)), 0.001)
+    }
+
+    @Test fun historyBuckets_countOnlyPastCharges() {
+        val today = LocalDate.of(2026, 4, 10)
+        val i = item(100.0, renewal = LocalDate.of(2026, 1, 1), start = LocalDate.of(2026, 1, 1))
+        val buckets = historyBuckets(listOf(i), 4, today)
+        assertEquals(listOf(100.0, 100.0, 100.0, 100.0), buckets.map { it.total })
+    }
+
+    @Test fun historyBuckets_stopForArchived() {
+        val today = LocalDate.of(2026, 4, 10)
+        val i = item(
+            100.0, renewal = LocalDate.of(2026, 1, 1),
+            start = LocalDate.of(2026, 1, 1), archivedOn = LocalDate.of(2026, 3, 15)
+        )
+        val buckets = historyBuckets(listOf(i), 4, today)
+        assertEquals(listOf(100.0, 100.0, 100.0, 0.0), buckets.map { it.total })
+    }
+
+    @Test fun archived_keepsChargesBeforeArchiveOnly() {
+        val today = LocalDate.of(2026, 6, 1)
+        val i = item(
+            100.0, renewal = LocalDate.of(2026, 1, 1),
+            start = LocalDate.of(2026, 1, 1), archivedOn = LocalDate.of(2026, 3, 15)
+        )
+        val charges = i.chargesBetween(LocalDate.of(2026, 1, 1), i.endExclusive(today))
+        assertEquals(
+            listOf(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 2, 1), LocalDate.of(2026, 3, 1)),
+            charges
+        )
     }
 }
